@@ -136,14 +136,24 @@ fn build_combined_glossary(
     lines.join("\n")
 }
 
-fn build_prompt(
+fn contains_cjk(text: &str) -> bool {
+    text.chars().any(|c| {
+        matches!(
+            c as u32,
+            0x4E00..=0x9FFF | 0x3400..=0x4DBF | 0xF900..=0xFAFF
+        )
+    })
+}
+
+fn build_prompts(
     category: &str,
     source_lang: &str,
     game_tone: &str,
     glossary: &str,
     context: &VecDeque<(String, String)>,
     text: &str,
-) -> String {
+    strict_thai_retry: bool,
+) -> (String, String) {
     let context_block = if context.is_empty() {
         "None".to_string()
     } else {
@@ -163,22 +173,15 @@ fn build_prompt(
     let category_rules = match category {
         "general" => {
             "You are a real-time video game subtitle translator translating from {lang} to natural, concise Thai.\n\
-             Rules:\n\
-             - Output ONLY the Thai translation. No explanations, no quotes, no markdown.\n\
-             - Keep it punchy and easy to read quickly during gameplay.\n\
-             - Use natural Thai gaming terms; no need to force kinship pronouns unless obvious."
+             - Keep it punchy and easy to read quickly during gameplay."
         }
         "vn" => {
             "You are a real-time Visual Novel subtitle translator translating from {lang} to natural Thai.\n\
-             Rules:\n\
-             - Output ONLY the Thai translation. No explanations, no quotes, no markdown.\n\
              - Preserve speaker name if present (e.g. 'Alice: ...').\n\
              - Keep character pronouns, emotion, and tone consistent with the Glossary and context."
         }
         _ => {
             "You are a real-time Visual Novel / adult game subtitle translator translating from {lang} to natural, uncensored Thai.\n\
-             Rules:\n\
-             - Output ONLY the Thai translation. No explanations, no quotes, no markdown.\n\
              - Preserve speaker name if present (e.g. 'Maria: ...').\n\
              - STRICTLY follow Thai kinship/relationship pronouns from the Glossary and context (e.g. ป้า/หลาน, พี่/น้อง, ฉัน/นาย, หนู/พี่) instead of robotic 'ฉัน/คุณ'.\n\
              - Keep emotion, intimacy, and tone natural."
@@ -186,13 +189,28 @@ fn build_prompt(
     }
     .replace("{lang}", source_lang);
 
-    format!(
+    let retry_warning = if strict_thai_retry {
+        "\nCRITICAL CORRECTION: Your previous answer contained Chinese characters. You MUST translate into 100% pure Thai script (อักษรไทยเท่านั้น) with ZERO Chinese/Hanzi characters!"
+    } else {
+        ""
+    };
+
+    let system_prompt = format!(
         "{category_rules}\n\
-         Game Genre/Tone: {game_tone}\n\
+         Game Setting/Tone: {game_tone}\n\
          Glossary:\n{glossary_block}\n\n\
-         Recent Context:\n{context_block}\n\n\
-         Current Subtitle:\n{text}"
-    )
+         STRICT OUTPUT RULES:\n\
+         - Output ONLY Thai script (ภาษาไทย). NEVER output Chinese characters (汉字/中文), Japanese, or explanations.\n\
+         - No quotes, no markdown, no notes.\n\
+         - Example: \"Maria: Come closer, sweetie.\" => ป้ามาเรีย: มานี่สิจ๊ะหลานรัก{retry_warning}"
+    );
+
+    let user_prompt = format!(
+        "Recent Context:\n{context_block}\n\n\
+         Translate this line into pure Thai:\n{text}"
+    );
+
+    (system_prompt, user_prompt)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -207,46 +225,62 @@ async fn translate_ollama(
     context: &VecDeque<(String, String)>,
     text: &str,
 ) -> Result<String, String> {
-    let prompt = build_prompt(category, source_lang, game_tone, glossary, context, text);
-    let body = json!({
-        "model": model,
-        "stream": false,
-        "keep_alive": "10m",
-        "messages": [
-            { "role": "user", "content": prompt }
-        ],
-        "options": {
-            "num_ctx": 1024,
-            "temperature": 0.3,
-            "num_predict": 256
+    for attempt in 0..2 {
+        let strict_retry = attempt == 1;
+        let (sys, usr) = build_prompts(
+            category,
+            source_lang,
+            game_tone,
+            glossary,
+            context,
+            text,
+            strict_retry,
+        );
+        let body = json!({
+            "model": model,
+            "stream": false,
+            "keep_alive": "10m",
+            "messages": [
+                { "role": "system", "content": sys },
+                { "role": "user", "content": usr }
+            ],
+            "options": {
+                "num_ctx": 1024,
+                "temperature": if strict_retry { 0.1 } else { 0.25 },
+                "num_predict": 256
+            }
+        });
+
+        let resp = client
+            .post(local_url)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("Ollama request failed (is Ollama running?): {e}"))?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let err_text = resp.text().await.unwrap_or_default();
+            return Err(format!("Ollama {status}: {err_text}"));
         }
-    });
 
-    let resp = client
-        .post(local_url)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| format!("Ollama request failed (is Ollama running?): {e}"))?;
+        let json: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("Ollama JSON parse failed: {e}"))?;
 
-    if !resp.status().is_success() {
-        let status = resp.status();
-        let err_text = resp.text().await.unwrap_or_default();
-        return Err(format!("Ollama {status}: {err_text}"));
+        let translated = json["message"]["content"]
+            .as_str()
+            .unwrap_or("")
+            .trim()
+            .to_string();
+
+        if !contains_cjk(&translated) || attempt == 1 {
+            return Ok(translated);
+        }
     }
 
-    let json: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("Ollama JSON parse failed: {e}"))?;
-
-    let translated = json["message"]["content"]
-        .as_str()
-        .unwrap_or("")
-        .trim()
-        .to_string();
-
-    Ok(translated)
+    Ok(String::new())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -265,11 +299,14 @@ async fn translate_gemini(
         "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
     );
 
-    let prompt = build_prompt(category, source_lang, game_tone, glossary, context, text);
+    let (sys, usr) = build_prompts(category, source_lang, game_tone, glossary, context, text, false);
 
     let body = json!({
+        "systemInstruction": {
+            "parts": [{ "text": sys }]
+        },
         "contents": [{
-            "parts": [{ "text": prompt }]
+            "parts": [{ "text": usr }]
         }],
         "generationConfig": {
             "temperature": 0.2,

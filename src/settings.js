@@ -32,6 +32,7 @@ const newGameCategory = document.getElementById("newGameCategory");
 const btnConfirmNewGame = document.getElementById("btnConfirmNewGame");
 
 const gameCategory = document.getElementById("gameCategory");
+const themePreset = document.getElementById("themePreset");
 const charactersSection = document.getElementById("charactersSection");
 const provider = document.getElementById("provider");
 const ollamaFields = document.getElementById("ollamaFields");
@@ -157,6 +158,27 @@ const CATEGORY_LABELS = {
   vn: "📖 Visual Novel",
   adult: "🔞 เกมผู้ใหญ่ 18+",
 };
+
+const THEME_TONES = {
+  modern: "Modern slice-of-life / family setting, natural everyday Thai dialogue",
+  campus: "College / school campus setting, casual teen & senior/junior Thai pronouns (พี่/น้อง, ฉัน/นาย)",
+  fantasy: "Fantasy / Isekai setting, dramatic RPG Thai tone (ข้า/เจ้า/ท่าน)",
+  scifi: "Sci-Fi / Cyberpunk setting, sleek futuristic Thai dialogue",
+  historical: "Historical / period drama setting, classic formal Thai dialogue",
+};
+
+themePreset.addEventListener("change", () => {
+  const val = themePreset.value;
+  if (THEME_TONES[val]) {
+    const prefix =
+      gameCategory.value === "adult"
+        ? "Adult Visual Novel (18+), "
+        : gameCategory.value === "vn"
+          ? "Visual Novel, "
+          : "Video game, ";
+    gameTone.value = `${prefix}${THEME_TONES[val]}`;
+  }
+});
 
 function syncCategoryUI(autoUpdateTone = false) {
   const cat = gameCategory.value || "adult";
