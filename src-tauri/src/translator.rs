@@ -51,6 +51,11 @@ pub async fn run_translator_loop(
 
         let cfg = state.config.lock().unwrap().clone();
         let combined_glossary = build_combined_glossary(&cfg.characters, &cfg.glossary);
+
+        // If line starts with "Speaker: dialogue" and matches a configured character,
+        // lock the Thai speaker name in Rust so the LLM never mistranslates it.
+        let (locked_speaker, text_for_llm) = split_known_speaker(&ocr_text, &cfg.characters);
+
         let translation_result = if cfg.provider == "ollama" {
             translate_ollama(
                 &client,
@@ -61,7 +66,7 @@ pub async fn run_translator_loop(
                 &cfg.game_tone,
                 &combined_glossary,
                 &context,
-                &ocr_text,
+                &text_for_llm,
             )
             .await
         } else if cfg.api_key.trim().is_empty() {
@@ -84,13 +89,16 @@ pub async fn run_translator_loop(
                 &cfg.game_tone,
                 &combined_glossary,
                 &context,
-                &ocr_text,
+                &text_for_llm,
             )
             .await
         };
 
         match translation_result {
-            Ok(translated) if !translated.is_empty() => {
+            Ok(mut translated) if !translated.is_empty() => {
+                if let Some(speaker) = locked_speaker {
+                    translated = format!("{speaker}: {translated}");
+                }
                 cache.put(ocr_text.clone(), translated.clone());
                 if context.len() >= MAX_CONTEXT_LINES {
                     context.pop_front();
@@ -111,6 +119,35 @@ pub async fn run_translator_loop(
             }
         }
     }
+}
+
+fn split_known_speaker(
+    text: &str,
+    characters: &[crate::state::CharacterProfile],
+) -> (Option<String>, String) {
+    if let Some(idx) = text.find(':') {
+        if idx > 0 && idx <= 32 {
+            let raw_speaker = text[..idx].trim();
+            let rest = text[idx + 1..].trim();
+            if !rest.is_empty() {
+                if let Some(matched) = characters.iter().find(|c| {
+                    !c.source_name.trim().is_empty()
+                        && c.source_name.trim().eq_ignore_ascii_case(raw_speaker)
+                }) {
+                    let thai_name = if matched.thai_name.trim().is_empty() {
+                        raw_speaker.to_string()
+                    } else {
+                        matched.thai_name.trim().to_string()
+                    };
+                    return (
+                        Some(thai_name.clone()),
+                        format!("[Speaker: {thai_name}] {rest}"),
+                    );
+                }
+            }
+        }
+    }
+    (None, text.to_string())
 }
 
 fn build_combined_glossary(
@@ -200,9 +237,10 @@ fn build_prompts(
          Game Setting/Tone: {game_tone}\n\
          Glossary:\n{glossary_block}\n\n\
          STRICT OUTPUT RULES:\n\
-         - Output ONLY Thai script (ภาษาไทย). NEVER output Chinese characters (汉字/中文), Japanese, or explanations.\n\
-         - No quotes, no markdown, no notes.\n\
-         - Example: \"Maria: Come closer, sweetie.\" => ป้ามาเรีย: มานี่สิจ๊ะหลานรัก{retry_warning}"
+         - Output ONLY natural Thai script (ภาษาไทย). NEVER output Chinese characters (汉字/中文), Japanese, or explanations.\n\
+         - NEVER translate proper names of people or places by their dictionary meaning! Always transliterate them phonetically into Thai (e.g. Grace -> เกรซ, Summer -> ซัมเมอร์, Hope -> โฮป, Rose -> โรส) or use the Glossary name.\n\
+         - If input starts with [Speaker: Name], do NOT repeat the speaker prefix in your output—output only the translated dialogue.\n\
+         - No quotes, no markdown, no notes.{retry_warning}"
     );
 
     let user_prompt = format!(
@@ -242,11 +280,17 @@ async fn translate_ollama(
             "keep_alive": "10m",
             "messages": [
                 { "role": "system", "content": sys },
+                { "role": "user", "content": "Translate this line into pure Thai:\nGrace: Hey Summer, wait up!" },
+                { "role": "assistant", "content": "เกรซ: เฮ้ ซัมเมอร์ รอด้วยสิ!" },
+                { "role": "user", "content": "Translate this line into pure Thai:\n[Speaker: ป้ามาเรีย] Come closer, sweetie." },
+                { "role": "assistant", "content": "มานี่สิจ๊ะหลานรัก" },
                 { "role": "user", "content": usr }
             ],
             "options": {
                 "num_ctx": 1024,
                 "temperature": if strict_retry { 0.1 } else { 0.25 },
+                "top_p": 0.9,
+                "repeat_penalty": 1.15,
                 "num_predict": 256
             }
         });
