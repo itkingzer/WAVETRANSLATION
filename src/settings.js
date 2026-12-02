@@ -63,6 +63,7 @@ const toneTagGrid = document.getElementById("toneTagGrid");
 const customToneInput = document.getElementById("customToneInput");
 const btnApplyTones = document.getElementById("btnApplyTones");
 const storySummary = document.getElementById("storySummary");
+const btnOpenGameLog = document.getElementById("btnOpenGameLog");
 const btnSummarizeNow = document.getElementById("btnSummarizeNow");
 const btnClearMemory = document.getElementById("btnClearMemory");
 const glossary = document.getElementById("glossary");
@@ -506,6 +507,10 @@ listen("story-summary-updated", (event) => {
   if (typeof event.payload === "string") {
     storySummary.value = event.payload;
   }
+});
+
+btnOpenGameLog.addEventListener("click", async () => {
+  await invoke("open_game_log");
 });
 
 btnSummarizeNow.addEventListener("click", async () => {

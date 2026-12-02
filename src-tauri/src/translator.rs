@@ -126,8 +126,8 @@ pub async fn run_translator_loop(
                 }
                 context.push_back((ocr_text.clone(), translated.clone()));
 
-                // Persist translation log to the active game profile
-                {
+                // Persist translation log to the active game profile + per-game log file
+                let active_name = {
                     let mut cfg_guard = state.config.lock().unwrap();
                     cfg_guard
                         .recent_log
@@ -137,7 +137,9 @@ pub async fn run_translator_loop(
                         cfg_guard.recent_log.drain(0..excess);
                     }
                     cfg_guard.sync_active_to_profile();
-                }
+                    cfg_guard.active_profile.clone()
+                };
+                state.append_game_log(&active_name, &ocr_text, &translated);
                 lines_since_summary += 1;
                 if lines_since_summary >= SUMMARIZE_EVERY_N_LINES {
                     lines_since_summary = 0;

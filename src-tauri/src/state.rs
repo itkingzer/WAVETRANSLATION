@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -249,6 +250,40 @@ impl SharedState {
         }
         if let Ok(json) = serde_json::to_string_pretty(&cfg) {
             let _ = fs::write(&self.config_path, json);
+        }
+    }
+
+    pub fn game_log_path(&self, profile_name: &str) -> PathBuf {
+        let base_dir = self
+            .config_path
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| PathBuf::from("."));
+        let safe_name: String = profile_name
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || c == '-' || c == '_' || ('\u{0E00}'..='\u{0E7F}').contains(&c) {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let file_stem = if safe_name.trim_matches('_').is_empty() {
+            "default".to_string()
+        } else {
+            safe_name
+        };
+        base_dir.join("logs").join(format!("{file_stem}.txt"))
+    }
+
+    pub fn append_game_log(&self, profile_name: &str, ocr: &str, translated: &str) {
+        let path = self.game_log_path(profile_name);
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
+            let _ = writeln!(file, "[OCR] {ocr}\n[TH ] {translated}\n---");
         }
     }
 

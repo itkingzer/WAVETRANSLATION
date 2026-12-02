@@ -211,13 +211,38 @@ async fn summarize_story_now(
 
 #[tauri::command]
 fn clear_story_memory(state: State<'_, Arc<SharedState>>) {
-    {
+    let log_path = {
         let mut cfg = state.config.lock().unwrap();
+        let p = state.game_log_path(&cfg.active_profile);
         cfg.story_summary.clear();
         cfg.recent_log.clear();
         cfg.sync_active_to_profile();
-    }
+        p
+    };
+    let _ = std::fs::remove_file(log_path);
     state.save_to_disk();
+}
+
+#[tauri::command]
+fn open_game_log(state: State<'_, Arc<SharedState>>) -> Result<(), String> {
+    let active = {
+        let cfg = state.config.lock().unwrap();
+        cfg.active_profile.clone()
+    };
+    let path = state.game_log_path(&active);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let target = if path.exists() {
+        path
+    } else {
+        path.parent().unwrap_or(&path).to_path_buf()
+    };
+    std::process::Command::new("explorer")
+        .arg(target)
+        .spawn()
+        .map_err(|e| format!("ไม่สามารถเปิดไฟล์ Log ได้: {e}"))?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -468,6 +493,7 @@ fn main() {
             toggle_running,
             summarize_story_now,
             clear_story_memory,
+            open_game_log,
             test_overlay,
             list_ollama_models,
             check_for_updates,
