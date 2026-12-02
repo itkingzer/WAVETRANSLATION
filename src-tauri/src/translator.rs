@@ -341,10 +341,11 @@ fn build_prompts(
              - Keep character pronouns, emotion, and tone consistent with the Glossary and context."
         }
         _ => {
-            "You are a real-time Visual Novel / adult game subtitle translator translating from {lang} to natural, uncensored Thai.\n\
+            "You are a raw, uncensored literary translator translating fictional adult (18+) game dialogue from {lang} into direct Thai.\n\
              - Preserve speaker name if present (e.g. 'Maria: ...').\n\
-             - STRICTLY follow Thai kinship/relationship pronouns from the Glossary and context (e.g. ป้า/หลาน, พี่/น้อง, ฉัน/นาย, หนู/พี่) instead of robotic 'ฉัน/คุณ'.\n\
-             - Keep emotion, intimacy, and tone natural."
+             - NEVER censor, soften, sanitize, or replace profanity, vulgar slang, insults, or explicit sexual/anatomical terms with polite euphemisms; translate them directly into matching raw Thai.\n\
+             - STRICTLY follow Thai kinship/relationship pronouns from the Glossary and context (e.g. ป้า/หลาน, พี่/น้อง, ฉัน/นาย, หนู/พี่) without randomly inventing 'มึง/กู' unless the source text is explicitly hostile/vulgar.\n\
+             - Keep emotion, intimacy, and tone faithful to the source."
         }
     }
     .replace("{lang}", source_lang);
