@@ -32,6 +32,8 @@ const newGameCategory = document.getElementById("newGameCategory");
 const btnConfirmNewGame = document.getElementById("btnConfirmNewGame");
 
 const gameCategory = document.getElementById("gameCategory");
+const mcGender = document.getElementById("mcGender");
+const hideSpeaker = document.getElementById("hideSpeaker");
 const themePreset = document.getElementById("themePreset");
 const charactersSection = document.getElementById("charactersSection");
 const provider = document.getElementById("provider");
@@ -79,14 +81,23 @@ function addCharacterRow(char = {}) {
   card.className = "char-card";
 
   const defaultColor = char.color || CHAR_PALETTE[charList.children.length % CHAR_PALETTE.length];
+  const gender = char.gender || "female";
   card.innerHTML = `
     <div class="char-top">
-      <input type="text" class="c-src" placeholder="ชื่อในเกม (เช่น Maria)" value="${char.source_name || ""}" />
-      <input type="text" class="c-th" placeholder="ชื่อไทย (เช่น ป้ามาเรีย)" value="${char.thai_name || ""}" />
+      <input type="text" class="c-src" placeholder="ชื่อในเกม (Maria)" value="${char.source_name || ""}" />
+      <input type="text" class="c-th" placeholder="ชื่อไทย (ป้ามาเรีย)" value="${char.thai_name || ""}" />
+      <select class="c-gen" title="เพศของตัวละครนี้">
+        <option value="female" ${gender === "female" ? "selected" : ""}>👩 หญิง</option>
+        <option value="male" ${gender === "male" ? "selected" : ""}>👨 ชาย</option>
+      </select>
       <input type="color" class="c-col" value="${defaultColor}" title="สีชื่อตัวละคร" />
       <button type="button" class="char-del" title="ลบ">✕</button>
     </div>
-    <input type="text" class="c-rel" placeholder="ความสัมพันธ์/สรรพนาม (เช่น ป้า/หลาน, พี่/น้อง, เพื่อน ฉัน/แก)" value="${char.relation || ""}" />
+    <div class="char-bottom">
+      <input type="text" class="c-rel" placeholder="ความสัมพันธ์ (เช่น ป้า)" value="${char.relation || ""}" />
+      <input type="text" class="c-self" placeholder="แทนตัวเอง (เช่น ป้า, หนู)" value="${char.self_pronoun || ""}" />
+      <input type="text" class="c-call" placeholder="เรียกตัวเอก (เช่น หลาน, พี่)" value="${char.call_mc || ""}" />
+    </div>
   `;
   card.querySelector(".char-del").addEventListener("click", () => card.remove());
   charList.appendChild(card);
@@ -97,7 +108,10 @@ function collectCharacters() {
     .map((card) => ({
       source_name: card.querySelector(".c-src").value.trim(),
       thai_name: card.querySelector(".c-th").value.trim(),
+      gender: card.querySelector(".c-gen").value || "female",
       relation: card.querySelector(".c-rel").value.trim(),
+      self_pronoun: card.querySelector(".c-self").value.trim(),
+      call_mc: card.querySelector(".c-call").value.trim(),
       color: card.querySelector(".c-col").value || "#fde047",
     }))
     .filter((c) => c.source_name || c.thai_name);
@@ -343,6 +357,11 @@ function renderProfiles(config) {
 
 function applyStateToUI(state) {
   gameCategory.value = state.config.category || "adult";
+  mcGender.value = state.config.mc_gender || "male";
+  hideSpeaker.checked =
+    typeof state.config.hide_speaker_on_overlay === "boolean"
+      ? state.config.hide_speaker_on_overlay
+      : true;
   provider.value = state.config.provider || "ollama";
   sourceLang.value = state.config.source_lang || "en-US";
   modelName.value = state.config.model_name || "gemini-2.5-flash";
@@ -423,6 +442,8 @@ btnSaveConfig.addEventListener("click", async () => {
     config: {
       provider: provider.value,
       category: gameCategory.value || "adult",
+      mc_gender: mcGender.value || "male",
+      hide_speaker_on_overlay: hideSpeaker.checked,
       source_lang: sourceLang.value,
       model_name: modelName.value,
       api_key: apiKey.value.trim(),

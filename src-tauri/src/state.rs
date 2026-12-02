@@ -36,6 +36,15 @@ fn default_active_profile() -> String {
 fn default_category() -> String {
     "adult".to_string()
 }
+fn default_mc_gender() -> String {
+    "male".to_string()
+}
+fn default_char_gender() -> String {
+    "female".to_string()
+}
+fn default_hide_speaker() -> bool {
+    true
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CharacterProfile {
@@ -43,12 +52,20 @@ pub struct CharacterProfile {
     pub thai_name: String,
     pub relation: String,
     pub color: String,
+    #[serde(default = "default_char_gender")]
+    pub gender: String,
+    #[serde(default)]
+    pub self_pronoun: String,
+    #[serde(default)]
+    pub call_mc: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameProfile {
     #[serde(default = "default_category")]
     pub category: String,
+    #[serde(default = "default_mc_gender")]
+    pub mc_gender: String,
     pub source_lang: String,
     pub game_tone: String,
     pub glossary: String,
@@ -65,6 +82,7 @@ impl Default for GameProfile {
     fn default() -> Self {
         Self {
             category: default_category(),
+            mc_gender: default_mc_gender(),
             source_lang: "en-US".to_string(),
             game_tone: "Adult Visual Novel (18+), natural uncensored emotional dialogue".to_string(),
             glossary: String::new(),
@@ -85,6 +103,7 @@ impl GameProfile {
         };
         Self {
             category: category.to_string(),
+            mc_gender: default_mc_gender(),
             source_lang,
             game_tone: game_tone.to_string(),
             glossary: String::new(),
@@ -101,6 +120,10 @@ pub struct AppConfig {
     pub provider: String,
     #[serde(default = "default_category")]
     pub category: String,
+    #[serde(default = "default_mc_gender")]
+    pub mc_gender: String,
+    #[serde(default = "default_hide_speaker")]
+    pub hide_speaker_on_overlay: bool,
     pub source_lang: String,
     pub model_name: String,
     pub api_key: String,
@@ -140,6 +163,8 @@ impl Default for AppConfig {
         Self {
             provider: "ollama".to_string(),
             category: default_category(),
+            mc_gender: default_mc_gender(),
+            hide_speaker_on_overlay: default_hide_speaker(),
             source_lang: "en-US".to_string(),
             model_name: "gemini-2.5-flash".to_string(),
             api_key: std::env::var("GEMINI_API_KEY").unwrap_or_default(),
@@ -170,6 +195,7 @@ impl AppConfig {
         }
         let profile = GameProfile {
             category: self.category.clone(),
+            mc_gender: self.mc_gender.clone(),
             source_lang: self.source_lang.clone(),
             game_tone: self.game_tone.clone(),
             glossary: self.glossary.clone(),
@@ -185,6 +211,7 @@ impl AppConfig {
         if let Some(p) = self.profiles.get(name).cloned() {
             self.active_profile = name.to_string();
             self.category = p.category;
+            self.mc_gender = p.mc_gender;
             self.source_lang = p.source_lang;
             self.game_tone = p.game_tone;
             self.glossary = p.glossary;

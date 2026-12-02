@@ -119,9 +119,13 @@
       let hideTimer = null;
       let isUnlocked = false;
       let characters = [];
+      let hideSpeakerOnOverlay = true;
 
       function applyStyle(style) {
         if (!style) return;
+        if (typeof style.hide_speaker_on_overlay === "boolean") {
+          hideSpeakerOnOverlay = style.hide_speaker_on_overlay;
+        }
         if (style.font_size) lineEl.style.fontSize = `${style.font_size}px`;
         if (style.text_color) lineEl.style.color = style.text_color;
         const ow = typeof style.outline_width === "number" ? style.outline_width : 2;
@@ -154,17 +158,23 @@
         if (colonMatch) {
           const rawSpeaker = colonMatch[1].trim();
           const rest = colonMatch[2].trim();
-          const matched = characters.find(
-            (c) =>
-              (c.thai_name && rawSpeaker.toLowerCase() === c.thai_name.trim().toLowerCase()) ||
-              (c.source_name && rawSpeaker.toLowerCase() === c.source_name.trim().toLowerCase())
-          );
+          if (hideSpeakerOnOverlay) {
+            speakerEl.textContent = "";
+            speakerEl.classList.remove("visible");
+            textEl.textContent = rest;
+          } else {
+            const matched = characters.find(
+              (c) =>
+                (c.thai_name && rawSpeaker.toLowerCase() === c.thai_name.trim().toLowerCase()) ||
+                (c.source_name && rawSpeaker.toLowerCase() === c.source_name.trim().toLowerCase())
+            );
 
-          speakerEl.textContent =
-            matched && matched.thai_name ? matched.thai_name.trim() : rawSpeaker;
-          speakerEl.style.color = matched && matched.color ? matched.color : "#7dd3fc";
-          speakerEl.classList.add("visible");
-          textEl.textContent = rest;
+            speakerEl.textContent =
+              matched && matched.thai_name ? matched.thai_name.trim() : rawSpeaker;
+            speakerEl.style.color = matched && matched.color ? matched.color : "#7dd3fc";
+            speakerEl.classList.add("visible");
+            textEl.textContent = rest;
+          }
         } else {
           // 2. Fallback: match character name at start even without colon
           const lower = text.toLowerCase();
@@ -181,9 +191,14 @@
             const th = (matched.thai_name || "").trim();
             const src = (matched.source_name || "").trim();
             const prefixLen = th && lower.startsWith(`${th.toLowerCase()} `) ? th.length : src.length;
-            speakerEl.textContent = th || src;
-            speakerEl.style.color = matched.color || "#7dd3fc";
-            speakerEl.classList.add("visible");
+            if (hideSpeakerOnOverlay) {
+              speakerEl.textContent = "";
+              speakerEl.classList.remove("visible");
+            } else {
+              speakerEl.textContent = th || src;
+              speakerEl.style.color = matched.color || "#7dd3fc";
+              speakerEl.classList.add("visible");
+            }
             textEl.textContent = text.slice(prefixLen).trim();
           } else {
             speakerEl.textContent = "";

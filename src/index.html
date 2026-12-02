@@ -109,6 +109,22 @@
 
         <div class="row">
           <div class="field">
+            <label for="mcGender">เพศตัวเอก (MC)</label>
+            <select id="mcGender">
+              <option value="male">👨 ผู้ชาย (ผม / นาย / หลาน / น้อง)</option>
+              <option value="female">👩 ผู้หญิง (หนู / ฉัน / เธอ)</option>
+            </select>
+          </div>
+          <div class="field" style="justify-content: flex-end;">
+            <label class="tag-check" style="margin-top: 18px;">
+              <input id="hideSpeaker" type="checkbox" checked />
+              <span>ซ่อนชื่อตัวละครบนกล่องซับ (แสดงเฉพาะคำพูด)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="field">
             <label for="provider">ระบบแปลภาษา</label>
             <select id="provider">
               <option value="ollama">Local LLM (Ollama — ฟรี/ออฟไลน์/ไม่เซ็นเซอร์)</option>

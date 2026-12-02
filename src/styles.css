@@ -590,9 +590,15 @@ textarea {
 
 .char-top {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 42px 34px;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 92px 42px 34px;
+  gap: 6px;
   align-items: center;
+}
+
+.char-bottom {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
 }
 
 .char-card input[type="color"] {

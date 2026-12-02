@@ -17,6 +17,8 @@ const GITHUB_REPO: &str = "itkingzer/WAVETRANSLATION";
 struct ConfigUpdate {
     provider: String,
     category: String,
+    mc_gender: String,
+    hide_speaker_on_overlay: bool,
     source_lang: String,
     model_name: String,
     api_key: String,
@@ -42,6 +44,7 @@ struct OverlayStylePayload {
     outline_width: u8,
     bg_opacity: u8,
     characters: Vec<CharacterProfile>,
+    hide_speaker_on_overlay: bool,
 }
 
 #[tauri::command]
@@ -58,11 +61,14 @@ fn save_config(app: AppHandle, state: State<'_, Arc<SharedState>>, config: Confi
         outline_width: config.outline_width.min(6),
         bg_opacity: config.bg_opacity.min(100),
         characters: config.characters.clone(),
+        hide_speaker_on_overlay: config.hide_speaker_on_overlay,
     };
     {
         let mut cfg = state.config.lock().unwrap();
         cfg.provider = config.provider;
         cfg.category = config.category;
+        cfg.mc_gender = config.mc_gender;
+        cfg.hide_speaker_on_overlay = config.hide_speaker_on_overlay;
         cfg.source_lang = config.source_lang;
         cfg.model_name = config.model_name;
         cfg.api_key = config.api_key;
@@ -101,6 +107,7 @@ fn switch_game_profile(
             outline_width: cfg.outline_width,
             bg_opacity: cfg.bg_opacity,
             characters: cfg.characters.clone(),
+            hide_speaker_on_overlay: cfg.hide_speaker_on_overlay,
         }
     };
     state.save_to_disk();
@@ -136,6 +143,7 @@ fn create_game_profile(
             outline_width: snap.config.outline_width,
             bg_opacity: snap.config.bg_opacity,
             characters: snap.config.characters.clone(),
+            hide_speaker_on_overlay: snap.config.hide_speaker_on_overlay,
         },
     );
     snap
@@ -169,6 +177,7 @@ fn delete_game_profile(
             outline_width: snap.config.outline_width,
             bg_opacity: snap.config.bg_opacity,
             characters: snap.config.characters.clone(),
+            hide_speaker_on_overlay: snap.config.hide_speaker_on_overlay,
         },
     );
     snap

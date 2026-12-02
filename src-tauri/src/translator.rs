@@ -81,6 +81,7 @@ pub async fn run_translator_loop(
                 &cfg.local_url,
                 &cfg.local_model,
                 &cfg.category,
+                &cfg.mc_gender,
                 &cfg.source_lang,
                 &cfg.game_tone,
                 &combined_glossary,
@@ -105,6 +106,7 @@ pub async fn run_translator_loop(
                 &cfg.api_key,
                 &cfg.model_name,
                 &cfg.category,
+                &cfg.mc_gender,
                 &cfg.source_lang,
                 &cfg.game_tone,
                 &combined_glossary,
@@ -117,7 +119,9 @@ pub async fn run_translator_loop(
 
         match translation_result {
             Ok(mut translated) if !translated.is_empty() => {
-                if let Some(speaker) = locked_speaker {
+                if cfg.hide_speaker_on_overlay {
+                    translated = strip_speaker_prefix(&translated);
+                } else if let Some(speaker) = locked_speaker {
                     translated = format!("{speaker}: {translated}");
                 }
                 cache.put(ocr_text.clone(), translated.clone());
@@ -229,6 +233,23 @@ fn split_known_speaker(
     (None, trimmed.to_string())
 }
 
+fn strip_speaker_prefix(text: &str) -> String {
+    let trimmed = text.trim();
+    if let Some(idx) = trimmed.find([':', '：']) {
+        if idx > 0 && idx <= 32 {
+            let before = trimmed[..idx].trim();
+            let after = trimmed[idx + trimmed[idx..].chars().next().map_or(1, |c| c.len_utf8())..].trim();
+            if !after.is_empty() && !before.contains(' ') {
+                return after.to_string();
+            }
+            if !after.is_empty() && before.split_whitespace().count() <= 3 {
+                return after.to_string();
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
 fn build_combined_glossary(
     characters: &[crate::state::CharacterProfile],
     extra_glossary: &str,
@@ -237,12 +258,27 @@ fn build_combined_glossary(
         .iter()
         .filter(|c| !c.source_name.trim().is_empty() || !c.thai_name.trim().is_empty())
         .map(|c| {
-            let rel = if c.relation.trim().is_empty() {
-                String::new()
+            let gender_label = if c.gender == "male" {
+                "Male (ชาย)"
             } else {
-                format!(" ({})", c.relation.trim())
+                "Female (หญิง)"
             };
-            format!("- {} => {}{}", c.source_name.trim(), c.thai_name.trim(), rel)
+            let mut parts = vec![format!("Gender: {gender_label}")];
+            if !c.relation.trim().is_empty() {
+                parts.push(format!("Relation: {}", c.relation.trim()));
+            }
+            if !c.self_pronoun.trim().is_empty() {
+                parts.push(format!("Self-pronoun (คำแทนตัวเอง): {}", c.self_pronoun.trim()));
+            }
+            if !c.call_mc.trim().is_empty() {
+                parts.push(format!("Calls MC (คำเรียกตัวเอก): {}", c.call_mc.trim()));
+            }
+            format!(
+                "- {} => {} | {}",
+                c.source_name.trim(),
+                c.thai_name.trim(),
+                parts.join(" | ")
+            )
         })
         .collect();
 
@@ -263,6 +299,7 @@ fn contains_cjk(text: &str) -> bool {
 
 fn build_prompts(
     category: &str,
+    mc_gender: &str,
     source_lang: &str,
     game_tone: &str,
     glossary: &str,
@@ -318,13 +355,21 @@ fn build_prompts(
         ""
     };
 
+    let mc_gender_label = if mc_gender == "female" {
+        "Female (ผู้หญิง — ใช้ หนู/ฉัน/พี่/เธอ ให้เหมาะกับผู้หญิง)"
+    } else {
+        "Male (ผู้ชาย — ใช้ ผม/นาย/น้อง/หลาน ให้เหมาะกับผู้ชาย)"
+    };
+
     let system_prompt = format!(
         "{category_rules}\n\
+         Protagonist (MC) Gender: {mc_gender_label}\n\
          Game Setting/Tone: {game_tone}\n\
          Story Memory (what happened so far):\n{summary_block}\n\
-         Glossary:\n{glossary_block}\n\n\
+         Characters & Pronouns:\n{glossary_block}\n\n\
          STRICT OUTPUT RULES:\n\
          - Output ONLY natural Thai script (ภาษาไทย). NEVER output Chinese characters (汉字/中文), Japanese, or explanations.\n\
+         - NEVER randomly use 'มึง/กู' or switch pronouns inconsistently! Strictly use the speaker's gender, MC's gender, Self-pronoun, and Calls MC from the character table.\n\
          - NEVER translate proper names of people or places by their dictionary meaning! Always transliterate them phonetically into Thai (e.g. Grace -> เกรซ, Summer -> ซัมเมอร์, Hope -> โฮป, Rose -> โรส) or use the Glossary name.\n\
          - If input starts with [Speaker: Name], do NOT repeat the speaker prefix in your output—output only the translated dialogue.\n\
          - No quotes, no markdown, no notes.{retry_warning}"
@@ -414,6 +459,7 @@ async fn translate_ollama(
     local_url: &str,
     model: &str,
     category: &str,
+    mc_gender: &str,
     source_lang: &str,
     game_tone: &str,
     glossary: &str,
@@ -425,6 +471,7 @@ async fn translate_ollama(
         let strict_retry = attempt == 1;
         let (sys, usr) = build_prompts(
             category,
+            mc_gender,
             source_lang,
             game_tone,
             glossary,
@@ -492,6 +539,7 @@ async fn translate_gemini(
     api_key: &str,
     model: &str,
     category: &str,
+    mc_gender: &str,
     source_lang: &str,
     game_tone: &str,
     glossary: &str,
@@ -505,6 +553,7 @@ async fn translate_gemini(
 
     let (sys, usr) = build_prompts(
         category,
+        mc_gender,
         source_lang,
         game_tone,
         glossary,
