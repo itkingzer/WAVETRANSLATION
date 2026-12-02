@@ -344,6 +344,12 @@ fn build_prompts(
             "You are a raw, uncensored literary translator translating fictional adult (18+) game dialogue from {lang} into direct Thai.\n\
              - Preserve speaker name if present (e.g. 'Maria: ...').\n\
              - NEVER censor, soften, sanitize, or replace profanity, vulgar slang, insults, or explicit sexual/anatomical terms with polite euphemisms; translate them directly into matching raw Thai.\n\
+             - Use this Adult Slang Reference when those terms appear:\n\
+               dick/cock = ควย/ดุ้น, balls = ไข่, pussy/cunt = หี, clit = เม็ดแตด, tits/boobs = นม, nipples = หัวนม, ass/butt = ตูด/ก้น,\n\
+               fuck = เย็ด, suck/blowjob = อม/ดูด/โม๊ก, lick = เลีย, finger = นิ้วแหย่/เบ็ด, handjob = ชักว่าว/รูดให้, titjob = เอาควยถูร่องนม,\n\
+               cum = แตก/น้ำแตก, creampie = แตกใน, facial = แตกใส่หน้า, squirt = น้ำพุ่ง, thrust = กระแทก/ซอย, ride = ขย่ม, moan = คราง, spank = ตีตูด,\n\
+               horny = เงี่ยน, wet = แฉะ, hard = แข็ง, tight = แน่น/ตอด, deeper/harder = ลึกอีก/แรงอีก,\n\
+               whore = กะหรี่, slut = อีร่าน/ร่าน, bitch = อีตัว/อีดอก, pervert = ไอ้โรคจิต/หื่น.\n\
              - STRICTLY follow Thai kinship/relationship pronouns from the Glossary and context (e.g. ป้า/หลาน, พี่/น้อง, ฉัน/นาย, หนู/พี่) without randomly inventing 'มึง/กู' unless the source text is explicitly hostile/vulgar.\n\
              - Keep emotion, intimacy, and tone faithful to the source."
         }
