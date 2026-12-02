@@ -62,6 +62,9 @@ const btnOpenToneModal = document.getElementById("btnOpenToneModal");
 const toneTagGrid = document.getElementById("toneTagGrid");
 const customToneInput = document.getElementById("customToneInput");
 const btnApplyTones = document.getElementById("btnApplyTones");
+const storySummary = document.getElementById("storySummary");
+const btnSummarizeNow = document.getElementById("btnSummarizeNow");
+const btnClearMemory = document.getElementById("btnClearMemory");
 const glossary = document.getElementById("glossary");
 
 fontSize.addEventListener("input", () => (fontSizeVal.textContent = fontSize.value));
@@ -355,6 +358,7 @@ function applyStateToUI(state) {
   (state.config.characters || []).forEach((c) => addCharacterRow(c));
   gameTone.value =
     state.config.game_tone || "Visual Novel (Ren'Py), natural emotional character dialogue";
+  storySummary.value = state.config.story_summary || "";
   glossary.value = state.config.glossary || "";
   renderProfiles(state.config);
   syncCategoryUI(false);
@@ -427,6 +431,7 @@ btnSaveConfig.addEventListener("click", async () => {
       outline_width: Number(outlineWidth.value),
       bg_opacity: Number(bgOpacity.value),
       characters: collectCharacters(),
+      story_summary: storySummary.value.trim(),
       game_tone: gameTone.value.trim(),
       glossary: glossary.value,
     },
@@ -495,6 +500,31 @@ btnDownloadUpdate.addEventListener("click", async () => {
     await invoke("open_external_url", { url: pendingDownloadUrl });
     closeModal("updateModal");
   }
+});
+
+listen("story-summary-updated", (event) => {
+  if (typeof event.payload === "string") {
+    storySummary.value = event.payload;
+  }
+});
+
+btnSummarizeNow.addEventListener("click", async () => {
+  btnSummarizeNow.textContent = "⏳ กำลังสรุป...";
+  try {
+    const summary = await invoke("summarize_story_now");
+    storySummary.value = summary || "";
+    showToast("✨ อัปเดตสรุปเนื้อเรื่องเรียบร้อย");
+  } catch (err) {
+    showToast("⚠️ สรุปไม่สำเร็จ (เช็กว่าเปิด Ollama/API แล้ว)");
+  } finally {
+    btnSummarizeNow.textContent = "✨ สรุปตอนนี้";
+  }
+});
+
+btnClearMemory.addEventListener("click", async () => {
+  await invoke("clear_story_memory");
+  storySummary.value = "";
+  showToast("🗑 ล้างความจำเนื้อเรื่องเกมนี้แล้ว");
 });
 
 loadInitialState();

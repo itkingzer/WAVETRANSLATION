@@ -10,6 +10,8 @@ use tauri::{AppHandle, Emitter};
 use tokio::sync::mpsc::Receiver;
 
 const MAX_CONTEXT_LINES: usize = 5;
+const MAX_RECENT_LOG: usize = 16;
+const SUMMARIZE_EVERY_N_LINES: usize = 8;
 const CACHE_CAPACITY: usize = 200;
 const SIMILARITY_SKIP_THRESHOLD: f64 = 0.90;
 
@@ -22,11 +24,28 @@ pub async fn run_translator_loop(
     let mut cache: LruCache<String, String> =
         LruCache::new(NonZeroUsize::new(CACHE_CAPACITY).unwrap());
     let mut context: VecDeque<(String, String)> = VecDeque::with_capacity(MAX_CONTEXT_LINES);
+    let mut last_profile = String::new();
     let mut last_ocr = String::new();
+    let mut lines_since_summary: usize = 0;
 
     while let Some(ocr_text) = rx.recv().await {
         if ocr_text.is_empty() || !state.is_running() {
             continue;
+        }
+
+        // Reload saved context when profile changes or on first run
+        {
+            let cfg = state.config.lock().unwrap();
+            if cfg.active_profile != last_profile {
+                last_profile = cfg.active_profile.clone();
+                context.clear();
+                let start = cfg.recent_log.len().saturating_sub(MAX_CONTEXT_LINES);
+                for pair in &cfg.recent_log[start..] {
+                    context.push_back(pair.clone());
+                }
+                cache.clear();
+                lines_since_summary = 0;
+            }
         }
 
         // Skip near-identical OCR jitter (e.g., punctuation flicker)
@@ -65,6 +84,7 @@ pub async fn run_translator_loop(
                 &cfg.source_lang,
                 &cfg.game_tone,
                 &combined_glossary,
+                &cfg.story_summary,
                 &context,
                 &text_for_llm,
             )
@@ -88,6 +108,7 @@ pub async fn run_translator_loop(
                 &cfg.source_lang,
                 &cfg.game_tone,
                 &combined_glossary,
+                &cfg.story_summary,
                 &context,
                 &text_for_llm,
             )
@@ -104,6 +125,30 @@ pub async fn run_translator_loop(
                     context.pop_front();
                 }
                 context.push_back((ocr_text.clone(), translated.clone()));
+
+                // Persist translation log to the active game profile
+                {
+                    let mut cfg_guard = state.config.lock().unwrap();
+                    cfg_guard
+                        .recent_log
+                        .push((ocr_text.clone(), translated.clone()));
+                    if cfg_guard.recent_log.len() > MAX_RECENT_LOG {
+                        let excess = cfg_guard.recent_log.len() - MAX_RECENT_LOG;
+                        cfg_guard.recent_log.drain(0..excess);
+                    }
+                    cfg_guard.sync_active_to_profile();
+                }
+                lines_since_summary += 1;
+                if lines_since_summary >= SUMMARIZE_EVERY_N_LINES {
+                    lines_since_summary = 0;
+                    let state_bg = state.clone();
+                    let app_bg = app.clone();
+                    tokio::spawn(async move {
+                        let _ = summarize_story_for_active_profile(&state_bg, &app_bg).await;
+                    });
+                } else if lines_since_summary % 3 == 0 {
+                    state.save_to_disk();
+                }
 
                 let _ = app.emit(
                     "subtitle-updated",
@@ -187,6 +232,7 @@ fn build_prompts(
     source_lang: &str,
     game_tone: &str,
     glossary: &str,
+    story_summary: &str,
     context: &VecDeque<(String, String)>,
     text: &str,
     strict_thai_retry: bool,
@@ -205,6 +251,12 @@ fn build_prompts(
         "None".to_string()
     } else {
         glossary.trim().to_string()
+    };
+
+    let summary_block = if story_summary.trim().is_empty() {
+        "None".to_string()
+    } else {
+        story_summary.trim().to_string()
     };
 
     let category_rules = match category {
@@ -235,6 +287,7 @@ fn build_prompts(
     let system_prompt = format!(
         "{category_rules}\n\
          Game Setting/Tone: {game_tone}\n\
+         Story Memory (what happened so far):\n{summary_block}\n\
          Glossary:\n{glossary_block}\n\n\
          STRICT OUTPUT RULES:\n\
          - Output ONLY natural Thai script (ภาษาไทย). NEVER output Chinese characters (汉字/中文), Japanese, or explanations.\n\
@@ -251,6 +304,76 @@ fn build_prompts(
     (system_prompt, user_prompt)
 }
 
+pub async fn summarize_story_for_active_profile(
+    state: &Arc<SharedState>,
+    app: &AppHandle,
+) -> Result<String, String> {
+    let cfg = state.config.lock().unwrap().clone();
+    if cfg.recent_log.is_empty() {
+        return Ok(cfg.story_summary);
+    }
+
+    let log_text = cfg
+        .recent_log
+        .iter()
+        .map(|(_, th)| format!("- {th}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let prev = if cfg.story_summary.trim().is_empty() {
+        "ยังไม่มี".to_string()
+    } else {
+        cfg.story_summary.trim().to_string()
+    };
+
+    let sys = "คุณคือผู้ช่วยสรุปเนื้อเรื่องเกมสั้นๆ เป็นภาษาไทย 100% (ห้ามใช้ภาษาจีน) สรุปให้กระชับไม่เกิน 3-4 ประโยค โดยระบุว่าใครคุยกับใคร อยู่ที่ไหน และเกิดเหตุการณ์สำคัญอะไรบ้าง";
+    let usr = format!("สรุปเดิม:\n{prev}\n\nบทสนทนาล่าสุด:\n{log_text}\n\nอัปเดตสรุปเนื้อเรื่องสั้นๆ เป็นภาษาไทย:");
+
+    let client = Client::new();
+    let summary = if cfg.provider == "ollama" {
+        let body = json!({
+            "model": cfg.local_model,
+            "stream": false,
+            "keep_alive": "10m",
+            "messages": [
+                { "role": "system", "content": sys },
+                { "role": "user", "content": usr }
+            ],
+            "options": { "num_ctx": 1024, "temperature": 0.2, "num_predict": 220 }
+        });
+        let resp = client.post(&cfg.local_url).json(&body).send().await.map_err(|e| e.to_string())?;
+        let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+        json["message"]["content"].as_str().unwrap_or("").trim().to_string()
+    } else if !cfg.api_key.trim().is_empty() {
+        let url = format!(
+            "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
+            cfg.model_name, cfg.api_key
+        );
+        let body = json!({
+            "systemInstruction": { "parts": [{ "text": sys }] },
+            "contents": [{ "parts": [{ "text": usr }] }],
+            "generationConfig": { "temperature": 0.2, "maxOutputTokens": 220 }
+        });
+        let resp = client.post(&url).json(&body).send().await.map_err(|e| e.to_string())?;
+        let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+        json["candidates"][0]["content"]["parts"][0]["text"].as_str().unwrap_or("").trim().to_string()
+    } else {
+        return Ok(cfg.story_summary);
+    };
+
+    if !summary.is_empty() && !contains_cjk(&summary) {
+        {
+            let mut guard = state.config.lock().unwrap();
+            guard.story_summary = summary.clone();
+            guard.sync_active_to_profile();
+        }
+        state.save_to_disk();
+        let _ = app.emit("story-summary-updated", summary.clone());
+    }
+
+    Ok(summary)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn translate_ollama(
     client: &Client,
@@ -260,6 +383,7 @@ async fn translate_ollama(
     source_lang: &str,
     game_tone: &str,
     glossary: &str,
+    story_summary: &str,
     context: &VecDeque<(String, String)>,
     text: &str,
 ) -> Result<String, String> {
@@ -270,6 +394,7 @@ async fn translate_ollama(
             source_lang,
             game_tone,
             glossary,
+            story_summary,
             context,
             text,
             strict_retry,
@@ -336,6 +461,7 @@ async fn translate_gemini(
     source_lang: &str,
     game_tone: &str,
     glossary: &str,
+    story_summary: &str,
     context: &VecDeque<(String, String)>,
     text: &str,
 ) -> Result<String, String> {
@@ -343,7 +469,16 @@ async fn translate_gemini(
         "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
     );
 
-    let (sys, usr) = build_prompts(category, source_lang, game_tone, glossary, context, text, false);
+    let (sys, usr) = build_prompts(
+        category,
+        source_lang,
+        game_tone,
+        glossary,
+        story_summary,
+        context,
+        text,
+        false,
+    );
 
     let body = json!({
         "systemInstruction": {

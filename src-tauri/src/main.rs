@@ -31,6 +31,7 @@ struct ConfigUpdate {
     outline_width: u8,
     bg_opacity: u8,
     characters: Vec<CharacterProfile>,
+    story_summary: String,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -76,6 +77,7 @@ fn save_config(app: AppHandle, state: State<'_, Arc<SharedState>>, config: Confi
         cfg.outline_width = style_payload.outline_width;
         cfg.bg_opacity = style_payload.bg_opacity;
         cfg.characters = style_payload.characters.clone();
+        cfg.story_summary = config.story_summary;
         cfg.sync_active_to_profile();
     }
     state.save_to_disk();
@@ -185,10 +187,37 @@ fn set_overlay_unlocked(app: AppHandle, unlocked: bool) -> bool {
 }
 
 #[tauri::command]
-fn toggle_running(state: State<'_, Arc<SharedState>>) -> bool {
+fn toggle_running(app: AppHandle, state: State<'_, Arc<SharedState>>) -> bool {
     let next = !state.is_running();
     state.set_running(next);
+    if !next {
+        state.save_to_disk();
+        let state_bg = state.inner().clone();
+        let app_bg = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = translator::summarize_story_for_active_profile(&state_bg, &app_bg).await;
+        });
+    }
     next
+}
+
+#[tauri::command]
+async fn summarize_story_now(
+    app: AppHandle,
+    state: State<'_, Arc<SharedState>>,
+) -> Result<String, String> {
+    translator::summarize_story_for_active_profile(state.inner(), &app).await
+}
+
+#[tauri::command]
+fn clear_story_memory(state: State<'_, Arc<SharedState>>) {
+    {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.story_summary.clear();
+        cfg.recent_log.clear();
+        cfg.sync_active_to_profile();
+    }
+    state.save_to_disk();
 }
 
 #[tauri::command]
@@ -437,6 +466,8 @@ fn main() {
             delete_game_profile,
             set_overlay_unlocked,
             toggle_running,
+            summarize_story_now,
+            clear_story_memory,
             test_overlay,
             list_ollama_models,
             check_for_updates,

@@ -54,6 +54,10 @@ pub struct GameProfile {
     pub roi: Option<Roi>,
     #[serde(default)]
     pub characters: Vec<CharacterProfile>,
+    #[serde(default)]
+    pub story_summary: String,
+    #[serde(default)]
+    pub recent_log: Vec<(String, String)>,
 }
 
 impl Default for GameProfile {
@@ -65,6 +69,8 @@ impl Default for GameProfile {
             glossary: String::new(),
             roi: None,
             characters: Vec::new(),
+            story_summary: String::new(),
+            recent_log: Vec::new(),
         }
     }
 }
@@ -83,6 +89,8 @@ impl GameProfile {
             glossary: String::new(),
             roi: None,
             characters: Vec::new(),
+            story_summary: String::new(),
+            recent_log: Vec::new(),
         }
     }
 }
@@ -113,6 +121,10 @@ pub struct AppConfig {
     pub bg_opacity: u8,
     #[serde(default)]
     pub characters: Vec<CharacterProfile>,
+    #[serde(default)]
+    pub story_summary: String,
+    #[serde(default)]
+    pub recent_log: Vec<(String, String)>,
     #[serde(default = "default_active_profile")]
     pub active_profile: String,
     #[serde(default)]
@@ -142,6 +154,8 @@ impl Default for AppConfig {
             outline_width: default_outline_width(),
             bg_opacity: default_bg_opacity(),
             characters: Vec::new(),
+            story_summary: String::new(),
+            recent_log: Vec::new(),
             active_profile: active_name,
             profiles,
         }
@@ -160,6 +174,8 @@ impl AppConfig {
             glossary: self.glossary.clone(),
             roi: self.roi,
             characters: self.characters.clone(),
+            story_summary: self.story_summary.clone(),
+            recent_log: self.recent_log.clone(),
         };
         self.profiles.insert(self.active_profile.clone(), profile);
     }
@@ -173,6 +189,8 @@ impl AppConfig {
             self.glossary = p.glossary;
             self.roi = p.roi;
             self.characters = p.characters;
+            self.story_summary = p.story_summary;
+            self.recent_log = p.recent_log;
         }
     }
 }
