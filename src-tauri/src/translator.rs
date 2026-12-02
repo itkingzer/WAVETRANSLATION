@@ -170,10 +170,13 @@ fn split_known_speaker(
     text: &str,
     characters: &[crate::state::CharacterProfile],
 ) -> (Option<String>, String) {
-    if let Some(idx) = text.find(':') {
+    let trimmed = text.trim();
+
+    // 1. Match "Speaker: dialogue" or "Speaker：dialogue"
+    if let Some(idx) = trimmed.find([':', '：']) {
         if idx > 0 && idx <= 32 {
-            let raw_speaker = text[..idx].trim();
-            let rest = text[idx + 1..].trim();
+            let raw_speaker = trimmed[..idx].trim();
+            let rest = trimmed[idx + trimmed[idx..].chars().next().map_or(1, |c| c.len_utf8())..].trim();
             if !rest.is_empty() {
                 if let Some(matched) = characters.iter().find(|c| {
                     !c.source_name.trim().is_empty()
@@ -192,7 +195,36 @@ fn split_known_speaker(
             }
         }
     }
-    (None, text.to_string())
+
+    // 2. Match Ren'Py multi-line OCR where speaker name is joined by space without colon:
+    //    e.g. "Maria Come closer, sweetie."
+    let lower = trimmed.to_lowercase();
+    for c in characters {
+        let src = c.source_name.trim();
+        if src.is_empty() {
+            continue;
+        }
+        let src_lower = src.to_lowercase();
+        if lower.starts_with(&src_lower) && trimmed.len() > src.len() {
+            let after = &trimmed[src.len()..];
+            if after.starts_with(char::is_whitespace) {
+                let rest = after.trim();
+                if !rest.is_empty() {
+                    let thai_name = if c.thai_name.trim().is_empty() {
+                        src.to_string()
+                    } else {
+                        c.thai_name.trim().to_string()
+                    };
+                    return (
+                        Some(thai_name.clone()),
+                        format!("[Speaker: {thai_name}] {rest}"),
+                    );
+                }
+            }
+        }
+    }
+
+    (None, trimmed.to_string())
 }
 
 fn build_combined_glossary(

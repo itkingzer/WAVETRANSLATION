@@ -82,8 +82,15 @@
       }
 
       #speaker-name {
+        display: none;
+        font-size: 0.82em;
         font-weight: 700;
-        margin-right: 6px;
+        margin-bottom: 2px;
+        letter-spacing: 0.01em;
+      }
+
+      #speaker-name.visible {
+        display: block;
       }
     </style>
   </head>
@@ -136,30 +143,53 @@
         const text = (rawText || "").trim();
         if (!text) {
           speakerEl.textContent = "";
+          speakerEl.classList.remove("visible");
           textEl.textContent = "";
           container.classList.add("empty");
           return;
         }
 
-        // Check for "Speaker: dialogue" pattern
-        const colonIdx = text.indexOf(":");
-        if (colonIdx > 0 && colonIdx <= 32) {
-          const rawSpeaker = text.slice(0, colonIdx).trim();
-          const rest = text.slice(colonIdx + 1).trim();
+        // 1. Check for "Speaker: dialogue" or "Speaker：dialogue"
+        const colonMatch = text.match(/^([^:：]{1,32})[:：]\s*(.+)$/s);
+        if (colonMatch) {
+          const rawSpeaker = colonMatch[1].trim();
+          const rest = colonMatch[2].trim();
           const matched = characters.find(
             (c) =>
               (c.thai_name && rawSpeaker.toLowerCase() === c.thai_name.trim().toLowerCase()) ||
               (c.source_name && rawSpeaker.toLowerCase() === c.source_name.trim().toLowerCase())
           );
 
-          speakerEl.textContent = matched && matched.thai_name
-            ? `${matched.thai_name.trim()}:`
-            : `${rawSpeaker}:`;
-          speakerEl.style.color = matched && matched.color ? matched.color : "#fde047";
+          speakerEl.textContent =
+            matched && matched.thai_name ? matched.thai_name.trim() : rawSpeaker;
+          speakerEl.style.color = matched && matched.color ? matched.color : "#7dd3fc";
+          speakerEl.classList.add("visible");
           textEl.textContent = rest;
         } else {
-          speakerEl.textContent = "";
-          textEl.textContent = text;
+          // 2. Fallback: match character name at start even without colon
+          const lower = text.toLowerCase();
+          const matched = characters.find((c) => {
+            const th = (c.thai_name || "").trim().toLowerCase();
+            const src = (c.source_name || "").trim().toLowerCase();
+            return (
+              (th && lower.startsWith(`${th} `)) ||
+              (src && lower.startsWith(`${src} `))
+            );
+          });
+
+          if (matched) {
+            const th = (matched.thai_name || "").trim();
+            const src = (matched.source_name || "").trim();
+            const prefixLen = th && lower.startsWith(`${th.toLowerCase()} `) ? th.length : src.length;
+            speakerEl.textContent = th || src;
+            speakerEl.style.color = matched.color || "#7dd3fc";
+            speakerEl.classList.add("visible");
+            textEl.textContent = text.slice(prefixLen).trim();
+          } else {
+            speakerEl.textContent = "";
+            speakerEl.classList.remove("visible");
+            textEl.textContent = text;
+          }
         }
 
         container.classList.remove("empty");
