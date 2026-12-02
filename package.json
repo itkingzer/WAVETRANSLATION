@@ -1,0 +1,14 @@
+{
+  "name": "autosubscreen-realtime",
+  "version": "0.1.0",
+  "description": "Real-time Thai game subtitle translator using Rust, Tauri v2, Windows OCR, and Fast LLM",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

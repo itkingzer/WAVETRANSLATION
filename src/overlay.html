@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Subtitle Overlay</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+        user-select: none;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+      }
+
+      #subtitle-container {
+        margin-bottom: 18px;
+        max-width: 92%;
+        padding: 10px 22px;
+        border-radius: 12px;
+        background: rgba(10, 12, 16, 0.72);
+        backdrop-filter: blur(4px);
+        text-align: center;
+        transition: opacity 0.15s ease, border-color 0.15s ease;
+        border: 2px solid transparent;
+      }
+
+      #subtitle-container.empty {
+        opacity: 0;
+      }
+
+      body.unlocked #subtitle-container {
+        opacity: 1 !important;
+        border: 2px dashed #3b82f6;
+        cursor: move;
+        pointer-events: auto;
+      }
+
+      #drag-bar {
+        display: none;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        margin-bottom: 6px;
+        font-family: "Noto Sans Thai", "Segoe UI", sans-serif;
+        font-size: 12px;
+        color: #93c5fd;
+      }
+
+      body.unlocked #drag-bar {
+        display: flex;
+      }
+
+      #btnLock {
+        background: #22c55e;
+        color: #fff;
+        border: none;
+        border-radius: 6px;
+        padding: 3px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      #subtitle-line {
+        font-family: "Noto Sans Thai", "Sarabun", "Leelawadee UI", "Segoe UI", sans-serif;
+        font-size: 28px;
+        font-weight: 600;
+        line-height: 1.55;
+        color: #ffffff;
+        word-break: normal;
+        overflow-wrap: break-word;
+        paint-order: stroke fill;
+        -webkit-text-stroke: 2px #000000;
+        text-shadow: 0px 3px 8px rgba(0, 0, 0, 0.85);
+      }
+
+      #speaker-name {
+        font-weight: 700;
+        margin-right: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="subtitle-container" class="empty">
+      <div id="drag-bar">
+        <span>✥ ลากกล่องซับเพื่อย้ายตำแหน่ง</span>
+        <button id="btnLock" type="button">🔒 ล็อกตำแหน่ง</button>
+      </div>
+      <div id="subtitle-line">
+        <span id="speaker-name"></span><span id="subtitle-text"></span>
+      </div>
+    </div>
+
+    <script>
+      const { invoke } = window.__TAURI__.core;
+      const { listen } = window.__TAURI__.event;
+      const { getCurrentWindow } = window.__TAURI__.window;
+
+      const container = document.getElementById("subtitle-container");
+      const lineEl = document.getElementById("subtitle-line");
+      const speakerEl = document.getElementById("speaker-name");
+      const textEl = document.getElementById("subtitle-text");
+      const btnLock = document.getElementById("btnLock");
+
+      let hideTimer = null;
+      let isUnlocked = false;
+      let characters = [];
+
+      function applyStyle(style) {
+        if (!style) return;
+        if (style.font_size) lineEl.style.fontSize = `${style.font_size}px`;
+        if (style.text_color) lineEl.style.color = style.text_color;
+        const ow = typeof style.outline_width === "number" ? style.outline_width : 2;
+        const oc = style.outline_color || "#000000";
+        lineEl.style.webkitTextStroke = ow > 0 ? `${ow}px ${oc}` : "0px transparent";
+        lineEl.style.textShadow = ow > 0 ? `0px 3px 8px rgba(0, 0, 0, 0.85)` : "none";
+
+        if (typeof style.bg_opacity === "number") {
+          const alpha = (style.bg_opacity / 100).toFixed(2);
+          container.style.background = `rgba(10, 12, 16, ${alpha})`;
+          container.style.backdropFilter = style.bg_opacity > 0 ? "blur(4px)" : "none";
+        }
+        if (Array.isArray(style.characters)) {
+          characters = style.characters;
+        }
+      }
+
+      function renderSubtitle(rawText) {
+        const text = (rawText || "").trim();
+        if (!text) {
+          speakerEl.textContent = "";
+          textEl.textContent = "";
+          container.classList.add("empty");
+          return;
+        }
+
+        // Check for "Speaker: dialogue" pattern
+        const colonIdx = text.indexOf(":");
+        if (colonIdx > 0 && colonIdx <= 32) {
+          const rawSpeaker = text.slice(0, colonIdx).trim();
+          const rest = text.slice(colonIdx + 1).trim();
+          const matched = characters.find(
+            (c) =>
+              (c.thai_name && rawSpeaker.toLowerCase() === c.thai_name.trim().toLowerCase()) ||
+              (c.source_name && rawSpeaker.toLowerCase() === c.source_name.trim().toLowerCase())
+          );
+
+          speakerEl.textContent = matched && matched.thai_name
+            ? `${matched.thai_name.trim()}:`
+            : `${rawSpeaker}:`;
+          speakerEl.style.color = matched && matched.color ? matched.color : "#fde047";
+          textEl.textContent = rest;
+        } else {
+          speakerEl.textContent = "";
+          textEl.textContent = text;
+        }
+
+        container.classList.remove("empty");
+      }
+
+      container.addEventListener("mousedown", async (e) => {
+        if (!isUnlocked || e.target === btnLock) return;
+        try {
+          await getCurrentWindow().startDragging();
+        } catch (err) {
+          console.error("Drag error:", err);
+        }
+      });
+
+      btnLock.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await invoke("set_overlay_unlocked", { unlocked: false });
+      });
+
+      listen("overlay-lock-changed", (event) => {
+        isUnlocked = Boolean(event.payload);
+        document.body.classList.toggle("unlocked", isUnlocked);
+        if (isUnlocked && !textEl.textContent.trim()) {
+          renderSubtitle("ลากกล่องซับนี้ไปวางตรงไหนของจอก็ได้ แล้วกดปุ่มสีเขียวเพื่อล็อก");
+        }
+      });
+
+      listen("overlay-style-updated", (event) => {
+        applyStyle(event.payload);
+      });
+
+      listen("subtitle-updated", (event) => {
+        const payload = event.payload;
+        renderSubtitle(payload && payload.translated ? payload.translated : "");
+
+        if (hideTimer) clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => {
+          if (!isUnlocked) container.classList.add("empty");
+        }, 8000);
+      });
+
+      invoke("get_app_state")
+        .then((state) => {
+          if (state && state.config) applyStyle(state.config);
+        })
+        .catch(() => {});
+    </script>
+  </body>
+</html>

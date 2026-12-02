@@ -1,0 +1,15 @@
+# Rust / Tauri
+target/
+src-tauri/target/
+node_modules/
+dist/
+
+# Local secrets & user config
+.env
+*.local.json
+config.json
+
+# Agent / skill workspace files (local dev only)
+.agents/
+skills-lock.json
+AGENTS.md

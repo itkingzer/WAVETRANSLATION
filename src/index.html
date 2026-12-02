@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WaveTranslate — Real-Time Translation</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="settings-body">
+    <!-- Top Bar -->
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-logo-wrap">
+          <img src="assets/logo.png" alt="WaveTranslate Logo" class="brand-logo" />
+        </div>
+        <div>
+          <h1>WaveTranslate</h1>
+          <small id="activeModeLabel">Real-Time Translation</small>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btnCheckUpdate" class="icon-btn" title="เช็กอัปเดตจาก GitHub">🔄 อัปเดต</button>
+        <button id="btnOpenGuide" class="icon-btn">? วิธีใช้</button>
+        <button id="btnOpenSettings" class="icon-btn">⚙ ตั้งค่า</button>
+      </div>
+    </div>
+
+    <!-- Game Profile Bar -->
+    <div class="profile-bar">
+      <label for="profileSelect">🎮 เกมที่เล่น:</label>
+      <select id="profileSelect"></select>
+      <button id="btnNewGame" type="button" class="icon-btn" style="padding: 7px 11px;">+ เพิ่มเกม</button>
+      <button id="btnDeleteGame" type="button" class="icon-btn" style="padding: 7px 10px; color: #fca5a5;" title="ลบโปรไฟล์เกมนี้">🗑</button>
+    </div>
+
+    <!-- Live Status -->
+    <div class="status-banner">
+      <div class="status-left">
+        <span id="statusDot" class="dot"></span>
+        <span id="statusText">พร้อมใช้งาน — กดปุ่มสีฟ้าเพื่อเริ่มแปล</span>
+      </div>
+      <span id="roiPill" class="roi-pill">⏳ ยังไม่ได้ครอบกรอบซับ</span>
+    </div>
+
+    <!-- 2 Giant Kid-Friendly Action Buttons -->
+    <div class="steps-grid">
+      <button id="btnSelectRoi" class="big-btn">
+        <span class="step-tag">ขั้นที่ 1</span>
+        <span class="step-title">⌖ ครอบกรอบซับในเกม</span>
+        <span id="roiSubtext" class="step-sub">กดแล้วลากเมาส์คลุมกล่องข้อความ</span>
+      </button>
+
+      <button id="btnToggle" class="big-btn hero">
+        <span class="step-tag">ขั้นที่ 2</span>
+        <span id="toggleTitle" class="step-title">▶ เริ่มแปลซับเลย!</span>
+        <span id="toggleSub" class="step-sub">ซับไทยจะเด้งทับหน้าจอเกมอัตโนมัติ</span>
+      </button>
+    </div>
+
+    <!-- Live Preview -->
+    <div class="card">
+      <div class="card-head">
+        <h2>ข้อความล่าสุดที่แปลได้</h2>
+        <div style="display: flex; gap: 6px;">
+          <button id="btnMoveOverlay" class="icon-btn" style="padding: 5px 10px; font-size: 12px;">
+            ✥ ย้ายกล่องซับ
+          </button>
+          <button id="btnTestOverlay" class="icon-btn" style="padding: 5px 10px; font-size: 12px;">
+            👁 ลองโชว์ซับบนจอ
+          </button>
+        </div>
+      </div>
+      <div class="preview-box">
+        <div id="lastOcr" class="preview-ocr">ต้นฉบับ: (รอจับภาพข้อความจากเกม...)</div>
+        <div id="lastTrans" class="preview-th">คำแปลไทยจะแสดงตรงนี้และบนหน้าจอเกม</div>
+      </div>
+    </div>
+
+    <p class="tip-bar">💡 เคล็ดลับ: ตั้งค่าเกมเป็น <b>Borderless Windowed</b> หรือ <b>Windowed</b> ซับถึงจะขึ้นทับเกมได้</p>
+
+    <!-- Settings Modal Popup -->
+    <div id="settingsModal" class="modal-backdrop">
+      <div class="modal-panel">
+        <div class="modal-header">
+          <h3>⚙ ตั้งค่าการแปล & AI</h3>
+          <button class="close-btn" data-close="settingsModal">✕</button>
+        </div>
+
+        <div class="row">
+          <div class="field">
+            <label for="gameCategory">หมวดหมู่เกม (ปรับโทนและระบบตัวละครอัตโนมัติ)</label>
+            <select id="gameCategory">
+              <option value="general">🎮 เกมทั่วไป (Action / RPG / FPS — แปลกระชับ อ่านไว)</option>
+              <option value="vn">📖 Visual Novel / เกมเนื้อเรื่อง (เน้นอารมณ์ & ตัวละคร)</option>
+              <option value="adult">🔞 เกมผู้ใหญ่ 18+ / Ren'Py (ไม่เซ็นเซอร์ + ระบบความสัมพันธ์)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="sourceLang">ภาษาในเกม</label>
+            <select id="sourceLang">
+              <option value="en-US">อังกฤษ (English)</option>
+              <option value="ja">ญี่ปุ่น (Japanese)</option>
+              <option value="zh-Hans">จีนตัวย่อ (Chinese)</option>
+              <option value="zh-Hant">จีนตัวเต็ม</option>
+              <option value="ko">เกาหลี (Korean)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="field">
+            <label for="provider">ระบบแปลภาษา</label>
+            <select id="provider">
+              <option value="ollama">Local LLM (Ollama — ฟรี/ออฟไลน์/ไม่เซ็นเซอร์)</option>
+              <option value="gemini">Gemini API (ออนไลน์)</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="ollamaFields" class="row">
+          <div class="field">
+            <label for="localModelSelect">โมเดลในเครื่อง (ดึงอัตโนมัติจาก Ollama)</label>
+            <div style="display: flex; gap: 6px;">
+              <select id="localModelSelect" style="flex: 1;"></select>
+              <button id="btnRefreshModels" type="button" class="icon-btn" title="รีเฟรชรายชื่อโมเดลในเครื่อง">🔄</button>
+            </div>
+            <input id="localModel" type="hidden" value="huihui_ai/qwen2.5-abliterate:7b" />
+            <small id="ollamaStatus" style="font-size: 11px; color: var(--muted);">กด 🔄 เพื่อเช็กโมเดลที่ลงไว้ในเครื่อง</small>
+          </div>
+          <div class="field">
+            <label for="localUrl">ที่อยู่ Ollama</label>
+            <input id="localUrl" type="text" value="http://localhost:11434/api/chat" />
+          </div>
+        </div>
+
+        <div id="geminiFields" class="row" style="display: none;">
+          <div class="field">
+            <label for="modelName">โมเดล Gemini</label>
+            <select id="modelName">
+              <option value="gemini-2.5-flash">gemini-2.5-flash (แนะนำ)</option>
+              <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (เร็วสุด)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="apiKey">Gemini API Key</label>
+            <input id="apiKey" type="password" placeholder="AIza..." />
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="field">
+            <label>ความเร็วรอข้อความพิมพ์จบ (สำหรับเกม Ren'Py)</label>
+            <div class="preset-chips">
+              <button type="button" class="chip" data-ms="100">ไวมาก (100ms)</button>
+              <button type="button" class="chip active" data-ms="180">Ren'Py พอดี (180ms)</button>
+              <button type="button" class="chip" data-ms="320">รอพิมพ์ช้า (320ms)</button>
+            </div>
+            <input id="stabilityMs" type="hidden" value="180" />
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="field">
+            <label for="fontSize">ขนาดตัวอักษร (<span id="fontSizeVal">28</span> px)</label>
+            <input id="fontSize" type="range" min="18" max="48" step="2" value="28" />
+          </div>
+          <div class="field">
+            <label for="outlineWidth">ความหนาขอบ (<span id="outlineWidthVal">2</span> px)</label>
+            <input id="outlineWidth" type="range" min="0" max="5" step="1" value="2" />
+          </div>
+          <div class="field">
+            <label for="bgOpacity">พื้นหลัง (<span id="bgOpacityVal">72</span>%)</label>
+            <input id="bgOpacity" type="range" min="0" max="95" step="5" value="72" />
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="field" style="max-width: 130px;">
+            <label for="textColor">สีข้อความ</label>
+            <input id="textColor" type="color" value="#ffffff" style="height: 38px; padding: 3px;" />
+          </div>
+          <div class="field" style="max-width: 130px;">
+            <label for="outlineColor">สีขอบตัวอักษร</label>
+            <input id="outlineColor" type="color" value="#000000" style="height: 38px; padding: 3px;" />
+          </div>
+          <div class="field">
+            <label for="gameTone">โทนการแปล</label>
+            <input id="gameTone" type="text" value="Visual Novel (Ren'Py), natural emotional character dialogue" />
+          </div>
+        </div>
+
+        <div id="charactersSection" class="row">
+          <div class="field">
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
+              <label>ตัวละครในเกม (กำหนดชื่อไทย + ความสัมพันธ์ + สีชื่อ)</label>
+              <button id="btnAddChar" type="button" class="icon-btn" style="padding: 4px 10px; font-size: 12px;">+ เพิ่มตัวละคร</button>
+            </div>
+            <div id="charList" class="char-list"></div>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="field">
+            <label for="glossary">ศัพท์เฉพาะเพิ่มเติม (ถ้ามี)</label>
+            <textarea id="glossary" placeholder="เช่น Academy = สถาบันเวทมนตร์" style="min-height: 48px;"></textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button class="btn" data-close="settingsModal">ปิด</button>
+          <button id="btnSaveConfig" class="btn primary">✓ บันทึกการตั้งค่า</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Quick 3-Step Guide Modal -->
+    <div id="guideModal" class="modal-backdrop">
+      <div class="modal-panel" style="max-width: 460px;">
+        <div class="modal-header">
+          <h3>? วิธีใช้งานง่ายๆ ใน 3 ขั้นตอน</h3>
+          <button class="close-btn" data-close="guideModal">✕</button>
+        </div>
+
+        <div class="guide-step">
+          <div class="guide-num">1</div>
+          <div>
+            <b>เปิดเกมแบบ Borderless หรือ Windowed</b><br />
+            <span style="color: var(--muted); font-size: 12px;">ถ้าเป็น Fullscreen แท้ ซับจะไม่ขึ้นทับหน้าจอเกมครับ</span>
+          </div>
+        </div>
+
+        <div class="guide-step">
+          <div class="guide-num">2</div>
+          <div>
+            <b>กดปุ่ม "ครอบกรอบซับในเกม"</b><br />
+            <span style="color: var(--muted); font-size: 12px;">ลากเมาส์คลุมกล่องข้อความ (คลุมรวมชื่อตัวละครด้วยจะแปลตรงบริบทขึ้น!)</span>
+          </div>
+        </div>
+
+        <div class="guide-step">
+          <div class="guide-num">3</div>
+          <div>
+            <b>กด "เริ่มแปลซับเลย!" แล้วเล่นเกมได้เลย</b><br />
+            <span style="color: var(--muted); font-size: 12px;">คลิกเมาส์ทะลุซับไปเล่นเกมได้ตามปกติ ไม่บังปุ่มในเกม</span>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button class="btn primary" data-close="guideModal">เข้าใจแล้ว!</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- New Game Profile Modal -->
+    <div id="newGameModal" class="modal-backdrop">
+      <div class="modal-panel" style="max-width: 420px;">
+        <div class="modal-header">
+          <h3>🎮 สร้างโปรไฟล์เกมใหม่</h3>
+          <button class="close-btn" data-close="newGameModal">✕</button>
+        </div>
+        <div class="field" style="margin-bottom: 10px;">
+          <label for="newGameName">ชื่อเกม (เช่น Elden Ring, Being a DIK)</label>
+          <input id="newGameName" type="text" placeholder="พิมพ์ชื่อเกม..." />
+        </div>
+        <div class="field">
+          <label for="newGameCategory">หมวดหมู่เกม</label>
+          <select id="newGameCategory">
+            <option value="general">🎮 เกมทั่วไป (Action / RPG / FPS)</option>
+            <option value="vn">📖 Visual Novel / เกมเนื้อเรื่อง</option>
+            <option value="adult" selected>🔞 เกมผู้ใหญ่ 18+ / Ren'Py</option>
+          </select>
+        </div>
+        <div class="modal-footer">
+          <button class="btn" data-close="newGameModal">ยกเลิก</button>
+          <button id="btnConfirmNewGame" class="btn primary">สร้างเลย</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Update Available Modal -->
+    <div id="updateModal" class="modal-backdrop">
+      <div class="modal-panel" style="max-width: 480px;">
+        <div class="modal-header">
+          <h3>🚀 มีเวอร์ชันใหม่พร้อมอัปเดต!</h3>
+          <button class="close-btn" data-close="updateModal">✕</button>
+        </div>
+        <p id="updateVersionText" style="margin-bottom: 10px; font-weight: 600; color: #fcd34d;"></p>
+        <div class="preview-box" style="max-height: 200px; overflow-y: auto; white-space: pre-wrap; font-size: 13px; color: var(--text);" id="updateNotes"></div>
+        <div class="modal-footer">
+          <button class="btn" data-close="updateModal">ไว้ทีหลัง</button>
+          <button id="btnDownloadUpdate" class="btn primary">⬇ ดาวน์โหลดเวอร์ชันใหม่</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Smooth Toast -->
+    <div id="toast" class="toast">บันทึกแล้ว</div>
+
+    <script src="settings.js"></script>
+  </body>
+</html>
