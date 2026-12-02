@@ -120,7 +120,11 @@ pub async fn run_translator_loop(
         };
 
         match translation_result {
-            Ok(mut translated) if !translated.is_empty() => {
+            Ok(raw_translated) if !raw_translated.is_empty() => {
+                let mut translated = clean_translation_output(&raw_translated);
+                if translated.is_empty() {
+                    continue;
+                }
                 if cfg.hide_speaker_on_overlay {
                     translated = strip_speaker_prefix(&translated);
                 } else if let Some(speaker) = locked_speaker {
@@ -227,6 +231,32 @@ fn split_known_speaker(
     }
 
     (None, trimmed.to_string())
+}
+
+fn clean_translation_output(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+
+    // Remove trailing parenthesized Latin romanization like " (Hēn pokkati...)"
+    while s.ends_with(')') {
+        if let Some(open_idx) = s.rfind('(') {
+            let inside = &s[open_idx + 1..s.len() - 1];
+            let has_thai = inside.chars().any(|c| ('\u{0E00}'..='\u{0E7F}').contains(&c));
+            if !has_thai && !inside.is_empty() {
+                s = s[..open_idx].trim().to_string();
+                continue;
+            }
+        }
+        break;
+    }
+
+    // Strip leading bullet/dash and surrounding quotes
+    s = s.trim_start_matches(['-', '•', ' ']).trim().to_string();
+    if (s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\'')) {
+        if s.len() >= 2 {
+            s = s[1..s.len() - 1].trim().to_string();
+        }
+    }
+    s
 }
 
 fn strip_speaker_prefix(text: &str) -> String {
