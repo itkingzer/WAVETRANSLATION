@@ -325,6 +325,9 @@ function renderRoi(roi) {
 
 function renderProfiles(config) {
   const names = Object.keys(config.profiles || {}).sort();
+  if (names.length === 0) {
+    names.push(config.active_profile || "เกมทั่วไป");
+  }
   profileSelect.innerHTML = "";
   names.forEach((n) => {
     const opt = document.createElement("option");
