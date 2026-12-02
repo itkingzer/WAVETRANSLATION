@@ -58,6 +58,10 @@ const outlineColor = document.getElementById("outlineColor");
 const charList = document.getElementById("charList");
 const btnAddChar = document.getElementById("btnAddChar");
 const gameTone = document.getElementById("gameTone");
+const btnOpenToneModal = document.getElementById("btnOpenToneModal");
+const toneTagGrid = document.getElementById("toneTagGrid");
+const customToneInput = document.getElementById("customToneInput");
+const btnApplyTones = document.getElementById("btnApplyTones");
 const glossary = document.getElementById("glossary");
 
 fontSize.addEventListener("input", () => (fontSizeVal.textContent = fontSize.value));
@@ -178,6 +182,36 @@ themePreset.addEventListener("change", () => {
           : "Video game, ";
     gameTone.value = `${prefix}${THEME_TONES[val]}`;
   }
+});
+
+btnOpenToneModal.addEventListener("click", () => {
+  const current = (gameTone.value || "").toLowerCase();
+  toneTagGrid.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+    const keyword = cb.value.split("(")[0].split("/")[0].trim().toLowerCase();
+    cb.checked = keyword.length > 0 && current.includes(keyword);
+  });
+  customToneInput.value = "";
+  openModal("toneModal");
+});
+
+btnApplyTones.addEventListener("click", () => {
+  const selected = Array.from(toneTagGrid.querySelectorAll('input[type="checkbox"]:checked')).map(
+    (cb) => cb.value
+  );
+  const custom = customToneInput.value.trim();
+  if (custom) selected.push(custom);
+
+  if (selected.length > 0) {
+    const prefix =
+      gameCategory.value === "adult"
+        ? "Adult Visual Novel (18+)"
+        : gameCategory.value === "vn"
+          ? "Visual Novel"
+          : "Video game";
+    gameTone.value = `${prefix}, ${selected.join(", ")}`;
+  }
+  closeModal("toneModal");
+  showToast("✨ อัปเดตแนวเกมแล้ว (กดบันทึกการตั้งค่าเพื่อเก็บ)");
 });
 
 function syncCategoryUI(autoUpdateTone = false) {

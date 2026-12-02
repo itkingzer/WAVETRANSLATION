@@ -199,7 +199,10 @@
         <div class="row">
           <div class="field">
             <label for="gameTone">รายละเอียดโทนการแปล</label>
-            <input id="gameTone" type="text" value="Adult Visual Novel (18+), modern family & everyday life, natural Thai" />
+            <div style="display: flex; gap: 8px;">
+              <input id="gameTone" type="text" value="Adult Visual Novel (18+), Everyday Life, Family/Incest, natural Thai" style="flex: 1;" />
+              <button id="btnOpenToneModal" type="button" class="icon-btn" style="white-space: nowrap;">✨ เลือกแนวเกม</button>
+            </div>
           </div>
         </div>
 
@@ -303,6 +306,39 @@
         <div class="modal-footer">
           <button class="btn" data-close="updateModal">ไว้ทีหลัง</button>
           <button id="btnDownloadUpdate" class="btn primary">⬇ ดาวน์โหลดเวอร์ชันใหม่</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tone / Genre Tag Picker Modal -->
+    <div id="toneModal" class="modal-backdrop" style="z-index: 120;">
+      <div class="modal-panel" style="max-width: 520px;">
+        <div class="modal-header">
+          <h3>✨ เลือกแนวเกม & โทนการแปล (เลือกได้หลายข้อ)</h3>
+          <button class="close-btn" data-close="toneModal">✕</button>
+        </div>
+
+        <div class="tag-grid" id="toneTagGrid">
+          <label class="tag-check"><input type="checkbox" value="Everyday Life / Slice of Life (ภาษาพูดเป็นกันเอง)" /> <span>🏙️ Everyday Life</span></label>
+          <label class="tag-check"><input type="checkbox" value="Incest / Family (ใช้สรรพนามเครือญาติ ป้า/หลาน, พี่/น้อง, แม่/ลูก)" /> <span>🏠 Incest / Family</span></label>
+          <label class="tag-check"><input type="checkbox" value="Romance / Sweet (โรแมนติก หวานละมุน)" /> <span>💕 Romance</span></label>
+          <label class="tag-check"><input type="checkbox" value="School / Campus (รุ่นพี่/รุ่นน้อง เพื่อน)" /> <span>🎓 School / Campus</span></label>
+          <label class="tag-check"><input type="checkbox" value="Harem (ฮาเร็ม)" /> <span>👑 Harem</span></label>
+          <label class="tag-check"><input type="checkbox" value="MILF / Older Woman (ผู้ใหญ่/คุณน้า/คุณป้า)" /> <span>🍷 MILF / Older</span></label>
+          <label class="tag-check"><input type="checkbox" value="NTR / Drama (ดราม่า เข้มข้น)" /> <span>💔 NTR / Drama</span></label>
+          <label class="tag-check"><input type="checkbox" value="Fantasy / Isekai (แฟนตาซี ข้า/เจ้า/ท่าน)" /> <span>⚔️ Fantasy</span></label>
+          <label class="tag-check"><input type="checkbox" value="BDSM / Dominant (ดุดัน สั่งการ)" /> <span>⛓️ BDSM / Dom</span></label>
+          <label class="tag-check"><input type="checkbox" value="Comedy / Funny (ตลก กวนๆ)" /> <span>😂 Comedy</span></label>
+        </div>
+
+        <div class="field" style="margin-top: 12px;">
+          <label for="customToneInput">เขียนแนวหรือคำสั่งเพิ่มเติมเอง (ถ้าไม่มีในตัวเลือก)</label>
+          <input id="customToneInput" type="text" placeholder="เช่น Office, Yandere, พูดห้วนๆ เป็นกันเอง..." />
+        </div>
+
+        <div class="modal-footer">
+          <button class="btn" data-close="toneModal">ยกเลิก</button>
+          <button id="btnApplyTones" class="btn primary">✓ ใช้แนวที่เลือก</button>
         </div>
       </div>
     </div>

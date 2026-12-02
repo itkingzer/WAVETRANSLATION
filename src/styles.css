@@ -630,3 +630,42 @@ textarea {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
+
+/* Multi-Select Tone Tag Grid */
+.tag-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tag-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  background: var(--ink-inset);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.tag-check:hover {
+  border-color: var(--border-strong);
+}
+
+.tag-check input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--wave-cyan);
+  cursor: pointer;
+}
+
+.tag-check:has(input:checked) {
+  background: rgba(24, 168, 255, 0.16);
+  border-color: var(--wave-cyan);
+  color: #e0f2fe;
+}
