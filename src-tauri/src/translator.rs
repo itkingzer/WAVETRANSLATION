@@ -73,7 +73,7 @@ pub async fn run_translator_loop(
 
         // If line starts with "Speaker: dialogue" and matches a configured character,
         // lock the Thai speaker name in Rust so the LLM never mistranslates it.
-        let (locked_speaker, text_for_llm) = split_known_speaker(&ocr_text, &cfg.characters);
+        let (locked_speaker, clean_dialogue) = split_known_speaker(&ocr_text, &cfg.characters);
 
         let translation_result = if cfg.provider == "ollama" {
             translate_ollama(
@@ -86,8 +86,9 @@ pub async fn run_translator_loop(
                 &cfg.game_tone,
                 &combined_glossary,
                 &cfg.story_summary,
+                locked_speaker.as_deref(),
                 &context,
-                &text_for_llm,
+                &clean_dialogue,
             )
             .await
         } else if cfg.api_key.trim().is_empty() {
@@ -111,8 +112,9 @@ pub async fn run_translator_loop(
                 &cfg.game_tone,
                 &combined_glossary,
                 &cfg.story_summary,
+                locked_speaker.as_deref(),
                 &context,
-                &text_for_llm,
+                &clean_dialogue,
             )
             .await
         };
@@ -193,10 +195,7 @@ fn split_known_speaker(
                     } else {
                         matched.thai_name.trim().to_string()
                     };
-                    return (
-                        Some(thai_name.clone()),
-                        format!("[Speaker: {thai_name}] {rest}"),
-                    );
+                    return (Some(thai_name), rest.to_string());
                 }
             }
         }
@@ -221,10 +220,7 @@ fn split_known_speaker(
                     } else {
                         c.thai_name.trim().to_string()
                     };
-                    return (
-                        Some(thai_name.clone()),
-                        format!("[Speaker: {thai_name}] {rest}"),
-                    );
+                    return (Some(thai_name), rest.to_string());
                 }
             }
         }
@@ -297,6 +293,7 @@ fn contains_cjk(text: &str) -> bool {
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_prompts(
     category: &str,
     mc_gender: &str,
@@ -304,6 +301,7 @@ fn build_prompts(
     game_tone: &str,
     glossary: &str,
     story_summary: &str,
+    speaker_hint: Option<&str>,
     context: &VecDeque<(String, String)>,
     text: &str,
     strict_thai_retry: bool,
@@ -368,24 +366,33 @@ fn build_prompts(
         "Male (ผู้ชาย — ใช้ ผม/นาย/น้อง/หลาน ให้เหมาะกับผู้ชาย)"
     };
 
+    let speaker_line = match speaker_hint {
+        Some(name) => format!("Current Speaker: {name}\n"),
+        None => String::new(),
+    };
+
     let system_prompt = format!(
         "{category_rules}\n\
          Protagonist (MC) Gender: {mc_gender_label}\n\
+         {speaker_line}\
          Game Setting/Tone: {game_tone}\n\
          Story Memory (what happened so far):\n{summary_block}\n\
          Characters & Pronouns:\n{glossary_block}\n\n\
          STRICT OUTPUT RULES:\n\
-         - Output ONLY natural Thai script (ภาษาไทย). NEVER output Chinese characters (汉字/中文), Japanese, or explanations.\n\
+         - Output ONLY natural Thai script (ภาษาไทย). NEVER output English explanations, romanization/pronunciation, Chinese characters (汉字/中文), or notes.\n\
          - NEVER randomly use 'มึง/กู' or switch pronouns inconsistently! Strictly use the speaker's gender, MC's gender, Self-pronoun, and Calls MC from the character table.\n\
-         - NEVER translate proper names of people or places by their dictionary meaning! Always transliterate them phonetically into Thai (e.g. Grace -> เกรซ, Summer -> ซัมเมอร์, Hope -> โฮป, Rose -> โรส) or use the Glossary name.\n\
-         - If input starts with [Speaker: Name], do NOT repeat the speaker prefix in your output—output only the translated dialogue.\n\
-         - No quotes, no markdown, no notes.{retry_warning}"
+         - NEVER translate proper names of people or places by their dictionary meaning! Always transliterate them phonetically into Thai (e.g. Grace -> เกรซ, Summer -> ซัมเมอร์, Emma -> เอ็มม่า) or use the Glossary name.\n\
+         - Output ONLY the Thai translation of the current line.{retry_warning}"
     );
 
-    let user_prompt = format!(
-        "Recent Context:\n{context_block}\n\n\
-         Translate this line into pure Thai:\n{text}"
-    );
+    let user_prompt = if context.is_empty() {
+        format!("Translate into natural Thai:\n{text}")
+    } else {
+        format!(
+            "Recent dialogue for context only (do NOT re-translate):\n{context_block}\n\n\
+             Translate ONLY this line into natural Thai:\n{text}"
+        )
+    };
 
     (system_prompt, user_prompt)
 }
@@ -471,40 +478,59 @@ async fn translate_ollama(
     game_tone: &str,
     glossary: &str,
     story_summary: &str,
+    speaker_hint: Option<&str>,
     context: &VecDeque<(String, String)>,
     text: &str,
 ) -> Result<String, String> {
+    let is_typhoon_translate = model.to_lowercase().contains("typhoon-translate");
+
     for attempt in 0..2 {
         let strict_retry = attempt == 1;
-        let (sys, usr) = build_prompts(
-            category,
-            mc_gender,
-            source_lang,
-            game_tone,
-            glossary,
-            story_summary,
-            context,
-            text,
-            strict_retry,
-        );
+        let messages = if is_typhoon_translate {
+            let speaker_rule = speaker_hint
+                .map(|s| format!("Speaker is {s}. "))
+                .unwrap_or_default();
+            let rules = format!(
+                "{speaker_rule}MC is {mc_gender}. Tone: {game_tone}. Glossary: {glossary}. Output ONLY natural Thai dialogue."
+            );
+            let single_turn = format!(
+                "Translate the following text into Thai, strictly following the rules below and return only the translated text.\n\
+                 Rules: {rules}\n\
+                 Source Text: {text}"
+            );
+            json!([
+                { "role": "user", "content": single_turn }
+            ])
+        } else {
+            let (sys, usr) = build_prompts(
+                category,
+                mc_gender,
+                source_lang,
+                game_tone,
+                glossary,
+                story_summary,
+                speaker_hint,
+                context,
+                text,
+                strict_retry,
+            );
+            json!([
+                { "role": "system", "content": sys },
+                { "role": "user", "content": usr }
+            ])
+        };
+
         let body = json!({
             "model": model,
             "stream": false,
             "keep_alive": "10m",
-            "messages": [
-                { "role": "system", "content": sys },
-                { "role": "user", "content": "Translate this line into pure Thai:\nGrace: Hey Summer, wait up!" },
-                { "role": "assistant", "content": "เกรซ: เฮ้ ซัมเมอร์ รอด้วยสิ!" },
-                { "role": "user", "content": "Translate this line into pure Thai:\n[Speaker: ป้ามาเรีย] Come closer, sweetie." },
-                { "role": "assistant", "content": "มานี่สิจ๊ะหลานรัก" },
-                { "role": "user", "content": usr }
-            ],
+            "messages": messages,
             "options": {
                 "num_ctx": 1024,
-                "temperature": if strict_retry { 0.1 } else { 0.25 },
+                "temperature": if strict_retry { 0.1 } else { 0.2 },
                 "top_p": 0.9,
                 "repeat_penalty": 1.15,
-                "num_predict": 256
+                "num_predict": 160
             }
         });
 
@@ -551,6 +577,7 @@ async fn translate_gemini(
     game_tone: &str,
     glossary: &str,
     story_summary: &str,
+    speaker_hint: Option<&str>,
     context: &VecDeque<(String, String)>,
     text: &str,
 ) -> Result<String, String> {
@@ -565,6 +592,7 @@ async fn translate_gemini(
         game_tone,
         glossary,
         story_summary,
+        speaker_hint,
         context,
         text,
         false,
