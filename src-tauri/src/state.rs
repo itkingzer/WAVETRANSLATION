@@ -244,7 +244,7 @@ pub struct SharedState {
 impl SharedState {
     pub fn new(config_path: PathBuf) -> Arc<Self> {
         let mut config = Self::load_from_disk(&config_path).unwrap_or_default();
-        if config.profiles.is_empty() {
+        if config.profiles.is_empty() || !config.profiles.contains_key(&config.active_profile) {
             config.sync_active_to_profile();
         }
         Arc::new(Self {

@@ -338,24 +338,25 @@ function renderRoi(roi) {
 }
 
 function renderProfiles(config) {
+  const active = (config.active_profile || "เกมทั่วไป").trim();
   const names = Object.keys(config.profiles || {}).sort();
-  if (names.length === 0) {
-    names.push(config.active_profile || "เกมทั่วไป");
+  if (!names.includes(active)) {
+    names.unshift(active);
   }
   profileSelect.innerHTML = "";
   names.forEach((n) => {
     const opt = document.createElement("option");
     opt.value = n;
     opt.textContent = n;
+    opt.selected = n === active;
     profileSelect.appendChild(opt);
   });
-  if (config.active_profile) {
-    profileSelect.value = config.active_profile;
-  }
+  profileSelect.value = active;
   btnDeleteGame.style.display = names.length > 1 ? "inline-block" : "none";
 }
 
 function applyStateToUI(state) {
+  renderProfiles(state.config);
   gameCategory.value = state.config.category || "adult";
   mcGender.value = state.config.mc_gender || "male";
   hideSpeaker.checked =
@@ -383,7 +384,6 @@ function applyStateToUI(state) {
     state.config.game_tone || "Visual Novel (Ren'Py), natural emotional character dialogue";
   storySummary.value = state.config.story_summary || "";
   glossary.value = state.config.glossary || "";
-  renderProfiles(state.config);
   syncCategoryUI(false);
   isRunning = Boolean(state.running);
   renderStatus();

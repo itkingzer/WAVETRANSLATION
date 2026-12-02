@@ -163,9 +163,15 @@ body.settings-body::after {
   color: var(--muted);
 }
 
+.profile-bar label,
+.profile-bar button {
+  flex-shrink: 0;
+}
+
 .profile-bar select {
-  flex: 1;
-  min-width: 0;
+  width: auto;
+  flex: 1 1 auto;
+  min-width: 120px;
   background: #0a101d;
   color: #f3f7ff;
   padding: 8px 10px;
