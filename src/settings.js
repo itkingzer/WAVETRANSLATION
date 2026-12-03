@@ -576,6 +576,16 @@ btnDownloadUpdate.addEventListener("click", async () => {
   }
 });
 
+listen("model-status", (event) => {
+  const { ready, message } = event.payload || {};
+  if (!isRunning || !message) return;
+  statusText.textContent = message;
+  if (ready) {
+    statusDot.classList.add("running");
+    showToast("✅ โมเดลพร้อมแล้ว!");
+  }
+});
+
 listen("story-summary-updated", (event) => {
   if (typeof event.payload === "string") {
     storySummary.value = event.payload;

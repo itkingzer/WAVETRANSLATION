@@ -505,6 +505,63 @@ fn build_prompts(
     (system_prompt, user_prompt)
 }
 
+pub async fn warm_ollama_model(state: &Arc<SharedState>, app: &AppHandle) {
+    let cfg = state.config.lock().unwrap().clone();
+    if cfg.provider != "ollama" {
+        let _ = app.emit(
+            "model-status",
+            json!({ "ready": true, "message": "✅ Gemini API พร้อมใช้งานแล้ว" }),
+        );
+        return;
+    }
+
+    let _ = app.emit(
+        "model-status",
+        json!({
+            "ready": false,
+            "message": format!("⏳ กำลังโหลดโมเดล ({}) เข้าการ์ดจอ...", cfg.local_model)
+        }),
+    );
+
+    let client = Client::new();
+    let body = json!({
+        "model": cfg.local_model,
+        "keep_alive": "30m",
+        "messages": [],
+        "options": { "num_ctx": 2048 }
+    });
+
+    match client.post(&cfg.local_url).json(&body).send().await {
+        Ok(resp) if resp.status().is_success() => {
+            let _ = app.emit(
+                "model-status",
+                json!({
+                    "ready": true,
+                    "message": format!("✅ โมเดลพร้อมแล้ว ({}) — แปลเรียลไทม์ได้เลย!", cfg.local_model)
+                }),
+            );
+        }
+        Ok(resp) => {
+            let _ = app.emit(
+                "model-status",
+                json!({
+                    "ready": false,
+                    "message": format!("⚠️ โหลดโมเดลไม่สำเร็จ (HTTP {})", resp.status())
+                }),
+            );
+        }
+        Err(_) => {
+            let _ = app.emit(
+                "model-status",
+                json!({
+                    "ready": false,
+                    "message": "⚠️ ยังไม่ได้เปิดแอป Ollama (กรุณาเปิด Ollama ก่อน)"
+                }),
+            );
+        }
+    }
+}
+
 pub async fn summarize_story_for_active_profile(
     state: &Arc<SharedState>,
     app: &AppHandle,

@@ -201,10 +201,14 @@ fn set_overlay_unlocked(app: AppHandle, unlocked: bool) -> bool {
 fn toggle_running(app: AppHandle, state: State<'_, Arc<SharedState>>) -> bool {
     let next = !state.is_running();
     state.set_running(next);
-    if !next {
+    let state_bg = state.inner().clone();
+    let app_bg = app.clone();
+    if next {
+        tauri::async_runtime::spawn(async move {
+            translator::warm_ollama_model(&state_bg, &app_bg).await;
+        });
+    } else {
         state.save_to_disk();
-        let state_bg = state.inner().clone();
-        let app_bg = app.clone();
         tauri::async_runtime::spawn(async move {
             let _ = translator::summarize_story_for_active_profile(&state_bg, &app_bg).await;
         });
