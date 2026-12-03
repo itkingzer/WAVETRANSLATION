@@ -71,6 +71,8 @@ impl GraphicsCaptureApiHandler for SubtitleCaptureHandler {
 
         // If locked to a specific game window, drop all frames when user Alt-Tabs away
         if !target_window.trim().is_empty() && !is_target_window_active(&target_window) {
+            self.prev_crop.clear();
+            self.pending_crop = None;
             return Ok(());
         }
 
@@ -87,10 +89,10 @@ impl GraphicsCaptureApiHandler for SubtitleCaptureHandler {
             return Ok(());
         };
 
-        // Check if current frame is still changing (fade-in / typing)
-        if !self.prev_crop.is_empty()
-            && self.prev_crop.len() == cropped.len()
-            && mean_abs_diff(&self.prev_crop, &cropped) > PIXEL_DIFF_THRESHOLD
+        // Trigger immediately on first frame / resume, or when pixels change
+        if self.prev_crop.is_empty()
+            || (self.prev_crop.len() == cropped.len()
+                && mean_abs_diff(&self.prev_crop, &cropped) > PIXEL_DIFF_THRESHOLD)
         {
             self.pending_crop = Some((cropped.clone(), cw, ch, Instant::now()));
             self.prev_crop = cropped;

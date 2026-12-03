@@ -78,6 +78,16 @@ pub async fn run_translator_loop(
         let (locked_speaker, speaker_color, clean_dialogue) =
             split_known_speaker(&ocr_text, &cfg.characters);
 
+        let _ = app.emit(
+            "subtitle-updated",
+            SubtitlePayload {
+                ocr: ocr_text.clone(),
+                speaker: locked_speaker.clone(),
+                speaker_color: speaker_color.clone(),
+                translated: "⏳ กำลังแปล...".to_string(),
+            },
+        );
+
         let translation_result = if cfg.provider == "ollama" {
             translate_ollama(
                 &client,
