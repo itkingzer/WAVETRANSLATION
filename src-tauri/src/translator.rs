@@ -9,7 +9,7 @@ use strsim::normalized_levenshtein;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::mpsc::Receiver;
 
-const MAX_CONTEXT_LINES: usize = 5;
+const MAX_CONTEXT_LINES: usize = 3;
 const MAX_RECENT_LOG: usize = 16;
 const SUMMARIZE_EVERY_N_LINES: usize = 8;
 const CACHE_CAPACITY: usize = 200;
@@ -634,11 +634,11 @@ async fn translate_ollama(
             "keep_alive": "10m",
             "messages": messages,
             "options": {
-                "num_ctx": 4096,
+                "num_ctx": 2048,
                 "temperature": if strict_retry { 0.1 } else { 0.2 },
                 "top_p": 0.9,
                 "repeat_penalty": 1.15,
-                "num_predict": 180
+                "num_predict": 100
             }
         });
 
