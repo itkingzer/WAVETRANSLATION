@@ -22,8 +22,11 @@ lru = "0.12"
 version = "0.58"
 features = [
   "Foundation",
+  "Foundation_Collections",
   "Globalization",
   "Graphics_Imaging",
   "Media_Ocr",
   "Storage_Streams",
+  "Win32_Foundation",
+  "Win32_UI_WindowsAndMessaging",
 ]

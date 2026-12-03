@@ -3,6 +3,11 @@ use crate::state::{Roi, SharedState};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::Sender;
+use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetForegroundWindow, GetWindowTextLengthW, GetWindowTextW, IsIconic,
+    IsWindowVisible,
+};
 use windows_capture::capture::{Context, GraphicsCaptureApiHandler};
 use windows_capture::frame::Frame;
 use windows_capture::graphics_capture_api::InternalCaptureControl;
@@ -54,10 +59,20 @@ impl GraphicsCaptureApiHandler for SubtitleCaptureHandler {
         }
         self.last_tick = Instant::now();
 
-        let (roi, source_lang, stability_ms) = {
+        let (roi, source_lang, stability_ms, target_window) = {
             let cfg = self.state.config.lock().unwrap();
-            (cfg.roi, cfg.source_lang.clone(), cfg.stability_ms.max(80))
+            (
+                cfg.roi,
+                cfg.source_lang.clone(),
+                cfg.stability_ms.max(80),
+                cfg.target_window.clone(),
+            )
         };
+
+        // If locked to a specific game window, drop all frames when user Alt-Tabs away
+        if !target_window.trim().is_empty() && !is_target_window_active(&target_window) {
+            return Ok(());
+        }
 
         let Some(roi) = roi else {
             return Ok(());
@@ -109,6 +124,63 @@ impl GraphicsCaptureApiHandler for SubtitleCaptureHandler {
         }
 
         Ok(())
+    }
+}
+
+pub fn list_visible_windows() -> Vec<String> {
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        if IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() {
+            let len = GetWindowTextLengthW(hwnd);
+            if len > 0 {
+                let mut buf = vec![0u16; (len + 1) as usize];
+                let copied = GetWindowTextW(hwnd, &mut buf);
+                if copied > 0 {
+                    let title = String::from_utf16_lossy(&buf[..copied as usize]);
+                    let trimmed = title.trim();
+                    if !trimmed.is_empty()
+                        && trimmed != "WaveTranslate"
+                        && !trimmed.starts_with("WaveTranslate")
+                        && trimmed != "Subtitle Overlay"
+                        && trimmed != "Program Manager"
+                    {
+                        let list = &mut *(lparam.0 as *mut Vec<String>);
+                        if !list.iter().any(|t| t == trimmed) {
+                            list.push(trimmed.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        BOOL(1)
+    }
+
+    let mut titles: Vec<String> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(enum_proc), LPARAM(&mut titles as *mut Vec<String> as isize));
+    }
+    titles.sort();
+    titles
+}
+
+fn is_target_window_active(target: &str) -> bool {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() || IsIconic(hwnd).as_bool() {
+            return false;
+        }
+        let len = GetWindowTextLengthW(hwnd);
+        if len <= 0 {
+            return false;
+        }
+        let mut buf = vec![0u16; (len + 1) as usize];
+        let copied = GetWindowTextW(hwnd, &mut buf);
+        if copied <= 0 {
+            return false;
+        }
+        let title = String::from_utf16_lossy(&buf[..copied as usize]);
+        let title_lower = title.trim().to_lowercase();
+        let target_lower = target.trim().to_lowercase();
+        title_lower == target_lower || title_lower.contains(&target_lower)
     }
 }
 

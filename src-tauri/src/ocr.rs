@@ -4,7 +4,7 @@ use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapPixelFormat, SoftwareBit
 use windows::Media::Ocr::OcrEngine;
 use windows::Storage::Streams::DataWriter;
 
-/// Runs Windows built-in WinRT OCR on a cropped RGBA8 buffer.
+/// Runs Windows built-in WinRT OCR on a cropped RGBA8 buffer, preserving line breaks.
 pub fn recognize_rgba(
     rgba: &[u8],
     width: u32,
@@ -44,14 +44,33 @@ pub fn recognize_rgba(
         .get()
         .map_err(|e| format!("RecognizeAsync wait error: {e}"))?;
 
+    if let Ok(lines) = result.Lines() {
+        let mut out_lines = Vec::new();
+        if let Ok(count) = lines.Size() {
+            for i in 0..count {
+                if let Ok(line) = lines.GetAt(i) {
+                    if let Ok(txt) = line.Text() {
+                        let cleaned = normalize_line(&txt.to_string());
+                        if !cleaned.is_empty() {
+                            out_lines.push(cleaned);
+                        }
+                    }
+                }
+            }
+        }
+        if !out_lines.is_empty() {
+            return Ok(out_lines.join("\n"));
+        }
+    }
+
     let text = result
         .Text()
         .map_err(|e| format!("OcrResult text error: {e}"))?
         .to_string();
 
-    Ok(normalize_whitespace(&text))
+    Ok(normalize_line(&text))
 }
 
-fn normalize_whitespace(input: &str) -> String {
+fn normalize_line(input: &str) -> String {
     input.split_whitespace().collect::<Vec<_>>().join(" ")
 }

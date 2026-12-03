@@ -71,6 +71,8 @@ pub struct GameProfile {
     pub glossary: String,
     pub roi: Option<Roi>,
     #[serde(default)]
+    pub target_window: String,
+    #[serde(default)]
     pub characters: Vec<CharacterProfile>,
     #[serde(default)]
     pub story_summary: String,
@@ -87,6 +89,7 @@ impl Default for GameProfile {
             game_tone: "Adult Visual Novel (18+), natural uncensored emotional dialogue".to_string(),
             glossary: String::new(),
             roi: None,
+            target_window: String::new(),
             characters: Vec::new(),
             story_summary: String::new(),
             recent_log: Vec::new(),
@@ -108,6 +111,7 @@ impl GameProfile {
             game_tone: game_tone.to_string(),
             glossary: String::new(),
             roi: None,
+            target_window: String::new(),
             characters: Vec::new(),
             story_summary: String::new(),
             recent_log: Vec::new(),
@@ -133,6 +137,8 @@ pub struct AppConfig {
     pub game_tone: String,
     pub glossary: String,
     pub roi: Option<Roi>,
+    #[serde(default)]
+    pub target_window: String,
     #[serde(default = "default_font_size")]
     pub font_size: u32,
     #[serde(default = "default_text_color")]
@@ -174,6 +180,7 @@ impl Default for AppConfig {
             game_tone: "Visual Novel (Ren'Py), natural emotional character dialogue".to_string(),
             glossary: String::new(),
             roi: None,
+            target_window: String::new(),
             font_size: default_font_size(),
             text_color: default_text_color(),
             outline_color: default_outline_color(),
@@ -200,6 +207,7 @@ impl AppConfig {
             game_tone: self.game_tone.clone(),
             glossary: self.glossary.clone(),
             roi: self.roi,
+            target_window: self.target_window.clone(),
             characters: self.characters.clone(),
             story_summary: self.story_summary.clone(),
             recent_log: self.recent_log.clone(),
@@ -216,6 +224,7 @@ impl AppConfig {
             self.game_tone = p.game_tone;
             self.glossary = p.glossary;
             self.roi = p.roi;
+            self.target_window = p.target_window;
             self.characters = p.characters;
             self.story_summary = p.story_summary;
             self.recent_log = p.recent_log;
@@ -232,6 +241,8 @@ pub struct AppStateSnapshot {
 #[derive(Debug, Clone, Serialize)]
 pub struct SubtitlePayload {
     pub ocr: String,
+    pub speaker: Option<String>,
+    pub speaker_color: Option<String>,
     pub translated: String,
 }
 

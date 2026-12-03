@@ -58,10 +58,13 @@ pub async fn run_translator_loop(
 
         // Check LRU cache first (0 ms)
         if let Some(cached) = cache.get(&ocr_text) {
+            let (sp, sp_col, _) = split_known_speaker(&ocr_text, &cfg_snapshot(&state).characters);
             let _ = app.emit(
                 "subtitle-updated",
                 SubtitlePayload {
                     ocr: ocr_text,
+                    speaker: sp,
+                    speaker_color: sp_col,
                     translated: cached.clone(),
                 },
             );
@@ -71,9 +74,9 @@ pub async fn run_translator_loop(
         let cfg = state.config.lock().unwrap().clone();
         let combined_glossary = build_combined_glossary(&cfg.characters, &cfg.glossary);
 
-        // If line starts with "Speaker: dialogue" and matches a configured character,
-        // lock the Thai speaker name in Rust so the LLM never mistranslates it.
-        let (locked_speaker, clean_dialogue) = split_known_speaker(&ocr_text, &cfg.characters);
+        // Separate speaker name (top line / prefix) from dialogue (bottom lines) BEFORE LLM
+        let (locked_speaker, speaker_color, clean_dialogue) =
+            split_known_speaker(&ocr_text, &cfg.characters);
 
         let translation_result = if cfg.provider == "ollama" {
             translate_ollama(
@@ -96,6 +99,8 @@ pub async fn run_translator_loop(
                 "subtitle-updated",
                 SubtitlePayload {
                     ocr: ocr_text,
+                    speaker: None,
+                    speaker_color: None,
                     translated: "[กรุณาใส่ Gemini API Key หรือสลับเป็น Local LLM (Ollama) ในหน้า Settings]"
                         .to_string(),
                 },
@@ -122,26 +127,26 @@ pub async fn run_translator_loop(
         match translation_result {
             Ok(raw_translated) if !raw_translated.is_empty() => {
                 let mut translated = clean_translation_output(&raw_translated);
+                translated = strip_speaker_prefix(&translated);
                 if translated.is_empty() {
                     continue;
-                }
-                if cfg.hide_speaker_on_overlay {
-                    translated = strip_speaker_prefix(&translated);
-                } else if let Some(speaker) = locked_speaker {
-                    translated = format!("{speaker}: {translated}");
                 }
                 cache.put(ocr_text.clone(), translated.clone());
                 if context.len() >= MAX_CONTEXT_LINES {
                     context.pop_front();
                 }
-                context.push_back((ocr_text.clone(), translated.clone()));
+                let context_entry = match &locked_speaker {
+                    Some(sp) => format!("{sp}: {translated}"),
+                    None => translated.clone(),
+                };
+                context.push_back((ocr_text.clone(), context_entry.clone()));
 
                 // Persist translation log to the active game profile + per-game log file
                 let active_name = {
                     let mut cfg_guard = state.config.lock().unwrap();
                     cfg_guard
                         .recent_log
-                        .push((ocr_text.clone(), translated.clone()));
+                        .push((ocr_text.clone(), context_entry.clone()));
                     if cfg_guard.recent_log.len() > MAX_RECENT_LOG {
                         let excess = cfg_guard.recent_log.len() - MAX_RECENT_LOG;
                         cfg_guard.recent_log.drain(0..excess);
@@ -149,7 +154,7 @@ pub async fn run_translator_loop(
                     cfg_guard.sync_active_to_profile();
                     cfg_guard.active_profile.clone()
                 };
-                state.append_game_log(&active_name, &ocr_text, &translated);
+                state.append_game_log(&active_name, &ocr_text, &context_entry);
                 lines_since_summary += 1;
                 if lines_since_summary >= SUMMARIZE_EVERY_N_LINES {
                     lines_since_summary = 0;
@@ -166,6 +171,8 @@ pub async fn run_translator_loop(
                     "subtitle-updated",
                     SubtitlePayload {
                         ocr: ocr_text,
+                        speaker: locked_speaker,
+                        speaker_color,
                         translated,
                     },
                 );
@@ -178,44 +185,96 @@ pub async fn run_translator_loop(
     }
 }
 
+fn cfg_snapshot(state: &Arc<SharedState>) -> crate::state::AppConfig {
+    state.config.lock().unwrap().clone()
+}
+
+fn looks_like_speaker_line(line: &str) -> bool {
+    let t = line.trim();
+    if t.is_empty() || t.len() > 28 {
+        return false;
+    }
+    if t.ends_with(['.', '?', '!', ',', ';', '…']) {
+        return false;
+    }
+    t.split_whitespace().count() <= 3
+}
+
+fn match_character<'a>(
+    raw: &str,
+    characters: &'a [crate::state::CharacterProfile],
+) -> Option<&'a crate::state::CharacterProfile> {
+    let key = raw.trim();
+    if key.is_empty() {
+        return None;
+    }
+    characters
+        .iter()
+        .find(|c| !c.source_name.trim().is_empty() && c.source_name.trim().eq_ignore_ascii_case(key))
+}
+
 fn split_known_speaker(
     text: &str,
     characters: &[crate::state::CharacterProfile],
-) -> (Option<String>, String) {
+) -> (Option<String>, Option<String>, String) {
     let trimmed = text.trim();
 
-    // 1. Match "Speaker: dialogue" or "Speaker：dialogue"
-    if let Some(idx) = trimmed.find([':', '：']) {
+    // 1. Multi-line OCR (e.g. Ren'Py: line 0 is speaker name, lines 1.. are dialogue)
+    let lines: Vec<&str> = trimmed
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty())
+        .collect();
+    if lines.len() >= 2 {
+        let first = lines[0].trim_end_matches([':', '：']).trim();
+        if let Some(matched) = match_character(first, characters) {
+            let thai_name = if matched.thai_name.trim().is_empty() {
+                first.to_string()
+            } else {
+                matched.thai_name.trim().to_string()
+            };
+            let rest = lines[1..].join(" ");
+            return (Some(thai_name), Some(matched.color.clone()), rest);
+        }
+        if looks_like_speaker_line(first) {
+            let rest = lines[1..].join(" ");
+            return (Some(first.to_string()), None, rest);
+        }
+    }
+
+    let flat = lines.join(" ");
+
+    // 2. Single-line "Speaker: dialogue" or "Speaker：dialogue"
+    if let Some(idx) = flat.find([':', '：']) {
         if idx > 0 && idx <= 32 {
-            let raw_speaker = trimmed[..idx].trim();
-            let rest = trimmed[idx + trimmed[idx..].chars().next().map_or(1, |c| c.len_utf8())..].trim();
+            let raw_speaker = flat[..idx].trim();
+            let rest = flat[idx + flat[idx..].chars().next().map_or(1, |c| c.len_utf8())..].trim();
             if !rest.is_empty() {
-                if let Some(matched) = characters.iter().find(|c| {
-                    !c.source_name.trim().is_empty()
-                        && c.source_name.trim().eq_ignore_ascii_case(raw_speaker)
-                }) {
+                if let Some(matched) = match_character(raw_speaker, characters) {
                     let thai_name = if matched.thai_name.trim().is_empty() {
                         raw_speaker.to_string()
                     } else {
                         matched.thai_name.trim().to_string()
                     };
-                    return (Some(thai_name), rest.to_string());
+                    return (Some(thai_name), Some(matched.color.clone()), rest.to_string());
+                }
+                if looks_like_speaker_line(raw_speaker) {
+                    return (Some(raw_speaker.to_string()), None, rest.to_string());
                 }
             }
         }
     }
 
-    // 2. Match Ren'Py multi-line OCR where speaker name is joined by space without colon:
-    //    e.g. "Maria Come closer, sweetie."
-    let lower = trimmed.to_lowercase();
+    // 3. Single-line space-joined known character name: "Maria Come closer..."
+    let lower = flat.to_lowercase();
     for c in characters {
         let src = c.source_name.trim();
         if src.is_empty() {
             continue;
         }
         let src_lower = src.to_lowercase();
-        if lower.starts_with(&src_lower) && trimmed.len() > src.len() {
-            let after = &trimmed[src.len()..];
+        if lower.starts_with(&src_lower) && flat.len() > src.len() {
+            let after = &flat[src.len()..];
             if after.starts_with(char::is_whitespace) {
                 let rest = after.trim();
                 if !rest.is_empty() {
@@ -224,13 +283,13 @@ fn split_known_speaker(
                     } else {
                         c.thai_name.trim().to_string()
                     };
-                    return (Some(thai_name), rest.to_string());
+                    return (Some(thai_name), Some(c.color.clone()), rest.to_string());
                 }
             }
         }
     }
 
-    (None, trimmed.to_string())
+    (None, None, flat)
 }
 
 fn clean_translation_output(raw: &str) -> String {

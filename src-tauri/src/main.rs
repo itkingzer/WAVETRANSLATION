@@ -27,6 +27,7 @@ struct ConfigUpdate {
     stability_ms: u64,
     game_tone: String,
     glossary: String,
+    target_window: String,
     font_size: u32,
     text_color: String,
     outline_color: String,
@@ -77,6 +78,7 @@ fn save_config(app: AppHandle, state: State<'_, Arc<SharedState>>, config: Confi
         cfg.stability_ms = config.stability_ms;
         cfg.game_tone = config.game_tone;
         cfg.glossary = config.glossary;
+        cfg.target_window = config.target_window;
         cfg.font_size = style_payload.font_size;
         cfg.text_color = style_payload.text_color.clone();
         cfg.outline_color = style_payload.outline_color.clone();
@@ -255,12 +257,29 @@ fn open_game_log(state: State<'_, Arc<SharedState>>) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn list_open_windows() -> Vec<String> {
+    capture::list_visible_windows()
+}
+
+#[tauri::command]
+fn set_target_window(state: State<'_, Arc<SharedState>>, target_window: String) {
+    {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.target_window = target_window;
+        cfg.sync_active_to_profile();
+    }
+    state.save_to_disk();
+}
+
+#[tauri::command]
 fn test_overlay(app: AppHandle) {
     let _ = app.emit(
         "subtitle-updated",
         SubtitlePayload {
-            ocr: "Test subtitle from AutoSubScreen Realtime".to_string(),
-            translated: "ทดสอบซับไตเติลภาษาไทย: สระและวรรณยุกต์แสดงผลชัดเจนบนหน้าจอเกม!".to_string(),
+            ocr: "Maria\nTest subtitle from WaveTranslate".to_string(),
+            speaker: Some("ป้ามาเรีย".to_string()),
+            speaker_color: Some("#f472b6".to_string()),
+            translated: "ทดสอบซับไตเติลภาษาไทย: ชื่ออยู่ด้านบน คำบรรยายอยู่ด้านล่างชัดเจน!".to_string(),
         },
     );
 }
@@ -503,6 +522,8 @@ fn main() {
             summarize_story_now,
             clear_story_memory,
             open_game_log,
+            list_open_windows,
+            set_target_window,
             test_overlay,
             list_ollama_models,
             check_for_updates,

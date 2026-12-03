@@ -27,6 +27,8 @@ let pendingDownloadUrl = "";
 const profileSelect = document.getElementById("profileSelect");
 const btnNewGame = document.getElementById("btnNewGame");
 const btnDeleteGame = document.getElementById("btnDeleteGame");
+const targetWindowSelect = document.getElementById("targetWindowSelect");
+const btnRefreshWindows = document.getElementById("btnRefreshWindows");
 const newGameName = document.getElementById("newGameName");
 const newGameCategory = document.getElementById("newGameCategory");
 const btnConfirmNewGame = document.getElementById("btnConfirmNewGame");
@@ -355,6 +357,49 @@ function renderProfiles(config) {
   btnDeleteGame.style.display = names.length > 1 ? "inline-block" : "none";
 }
 
+async function refreshOpenWindows(savedTarget = "", silent = true) {
+  const current = savedTarget !== undefined ? savedTarget : targetWindowSelect.value;
+  try {
+    const windows = await invoke("list_open_windows");
+    targetWindowSelect.innerHTML = "";
+
+    const anyOpt = document.createElement("option");
+    anyOpt.value = "";
+    anyOpt.textContent = "🌐 จับทุกหน้าต่าง (ไม่ล็อก — พับจออาจดึงข้อความอื่น)";
+    targetWindowSelect.appendChild(anyOpt);
+
+    const list = [...windows];
+    if (current && !list.includes(current)) {
+      list.unshift(current);
+    }
+
+    list.forEach((title) => {
+      const opt = document.createElement("option");
+      opt.value = title;
+      opt.textContent = windows.includes(title) ? `🎯 ${title}` : `🎯 ${title} (ยังไม่เปิด)`;
+      targetWindowSelect.appendChild(opt);
+    });
+
+    targetWindowSelect.value = current || "";
+    if (!silent) showToast(`🔄 พบ ${windows.length} หน้าต่างที่เปิดอยู่`);
+  } catch (err) {
+    console.error("Failed to list windows:", err);
+  }
+}
+
+targetWindowSelect.addEventListener("change", async () => {
+  await invoke("set_target_window", { targetWindow: targetWindowSelect.value });
+  showToast(
+    targetWindowSelect.value
+      ? `🔒 ล็อกจับเฉพาะหน้าต่าง: ${targetWindowSelect.value}`
+      : "🌐 ปลดล็อกเป็นจับทั้งหน้าจอแล้ว"
+  );
+});
+
+btnRefreshWindows.addEventListener("click", () =>
+  refreshOpenWindows(targetWindowSelect.value, false)
+);
+
 function applyStateToUI(state) {
   renderProfiles(state.config);
   gameCategory.value = state.config.category || "adult";
@@ -385,6 +430,7 @@ function applyStateToUI(state) {
   storySummary.value = state.config.story_summary || "";
   glossary.value = state.config.glossary || "";
   syncCategoryUI(false);
+  refreshOpenWindows(state.config.target_window || "", true);
   isRunning = Boolean(state.running);
   renderStatus();
   renderRoi(state.config.roi);
@@ -457,6 +503,7 @@ btnSaveConfig.addEventListener("click", async () => {
       bg_opacity: Number(bgOpacity.value),
       characters: collectCharacters(),
       story_summary: storySummary.value.trim(),
+      target_window: targetWindowSelect.value || "",
       game_tone: gameTone.value.trim(),
       glossary: glossary.value,
     },
@@ -498,9 +545,11 @@ listen("roi-updated", (event) => {
 });
 
 listen("subtitle-updated", (event) => {
-  const { ocr, translated } = event.payload || {};
-  if (ocr) lastOcr.textContent = `ต้นฉบับ: ${ocr}`;
-  if (translated) lastTrans.textContent = translated;
+  const { ocr, speaker, translated } = event.payload || {};
+  if (ocr) lastOcr.textContent = `ต้นฉบับ: ${ocr.replace(/\n/g, " / ")}`;
+  if (translated) {
+    lastTrans.textContent = speaker ? `${speaker}: ${translated}` : translated;
+  }
 });
 
 async function checkUpdates(silent = false) {

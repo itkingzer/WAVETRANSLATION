@@ -143,8 +143,10 @@
         }
       }
 
-      function renderSubtitle(rawText) {
-        const text = (rawText || "").trim();
+      function renderSubtitle(payload) {
+        const text = (
+          typeof payload === "string" ? payload : payload && payload.translated ? payload.translated : ""
+        ).trim();
         if (!text) {
           speakerEl.textContent = "";
           speakerEl.classList.remove("visible");
@@ -153,58 +155,18 @@
           return;
         }
 
-        // 1. Check for "Speaker: dialogue" or "Speaker：dialogue"
-        const colonMatch = text.match(/^([^:：]{1,32})[:：]\s*(.+)$/s);
-        if (colonMatch) {
-          const rawSpeaker = colonMatch[1].trim();
-          const rest = colonMatch[2].trim();
-          if (hideSpeakerOnOverlay) {
-            speakerEl.textContent = "";
-            speakerEl.classList.remove("visible");
-            textEl.textContent = rest;
-          } else {
-            const matched = characters.find(
-              (c) =>
-                (c.thai_name && rawSpeaker.toLowerCase() === c.thai_name.trim().toLowerCase()) ||
-                (c.source_name && rawSpeaker.toLowerCase() === c.source_name.trim().toLowerCase())
-            );
+        const rawSpeaker = typeof payload === "object" && payload && payload.speaker ? payload.speaker.trim() : "";
+        const rawColor = typeof payload === "object" && payload && payload.speaker_color ? payload.speaker_color : "";
 
-            speakerEl.textContent =
-              matched && matched.thai_name ? matched.thai_name.trim() : rawSpeaker;
-            speakerEl.style.color = matched && matched.color ? matched.color : "#7dd3fc";
-            speakerEl.classList.add("visible");
-            textEl.textContent = rest;
-          }
+        if (!hideSpeakerOnOverlay && rawSpeaker) {
+          speakerEl.textContent = rawSpeaker;
+          speakerEl.style.color = rawColor || "#7dd3fc";
+          speakerEl.classList.add("visible");
+          textEl.textContent = text;
         } else {
-          // 2. Fallback: match character name at start even without colon
-          const lower = text.toLowerCase();
-          const matched = characters.find((c) => {
-            const th = (c.thai_name || "").trim().toLowerCase();
-            const src = (c.source_name || "").trim().toLowerCase();
-            return (
-              (th && lower.startsWith(`${th} `)) ||
-              (src && lower.startsWith(`${src} `))
-            );
-          });
-
-          if (matched) {
-            const th = (matched.thai_name || "").trim();
-            const src = (matched.source_name || "").trim();
-            const prefixLen = th && lower.startsWith(`${th.toLowerCase()} `) ? th.length : src.length;
-            if (hideSpeakerOnOverlay) {
-              speakerEl.textContent = "";
-              speakerEl.classList.remove("visible");
-            } else {
-              speakerEl.textContent = th || src;
-              speakerEl.style.color = matched.color || "#7dd3fc";
-              speakerEl.classList.add("visible");
-            }
-            textEl.textContent = text.slice(prefixLen).trim();
-          } else {
-            speakerEl.textContent = "";
-            speakerEl.classList.remove("visible");
-            textEl.textContent = text;
-          }
+          speakerEl.textContent = "";
+          speakerEl.classList.remove("visible");
+          textEl.textContent = text;
         }
 
         container.classList.remove("empty");
@@ -237,8 +199,7 @@
       });
 
       listen("subtitle-updated", (event) => {
-        const payload = event.payload;
-        renderSubtitle(payload && payload.translated ? payload.translated : "");
+        renderSubtitle(event.payload);
 
         if (hideTimer) clearTimeout(hideTimer);
         hideTimer = setTimeout(() => {
