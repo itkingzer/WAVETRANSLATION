@@ -535,7 +535,7 @@ pub async fn summarize_story_for_active_profile(
         let body = json!({
             "model": cfg.local_model,
             "stream": false,
-            "keep_alive": "10m",
+            "keep_alive": "30m",
             "messages": [
                 { "role": "system", "content": sys },
                 { "role": "user", "content": usr }
@@ -631,7 +631,7 @@ async fn translate_ollama(
         let body = json!({
             "model": model,
             "stream": false,
-            "keep_alive": "10m",
+            "keep_alive": "30m",
             "messages": messages,
             "options": {
                 "num_ctx": 2048,
