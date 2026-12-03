@@ -58,7 +58,7 @@ pub async fn run_translator_loop(
 
         // Check LRU cache first (0 ms)
         if let Some(cached) = cache.get(&ocr_text) {
-            let (sp, sp_col, _) = split_known_speaker(&ocr_text, &cfg_snapshot(&state).characters);
+            let (sp, sp_col, _, _) = split_known_speaker(&ocr_text, &cfg_snapshot(&state).characters);
             let _ = app.emit(
                 "subtitle-updated",
                 SubtitlePayload {
@@ -75,7 +75,7 @@ pub async fn run_translator_loop(
         let combined_glossary = build_combined_glossary(&cfg.characters, &cfg.glossary);
 
         // Separate speaker name (top line / prefix) from dialogue (bottom lines) BEFORE LLM
-        let (locked_speaker, speaker_color, clean_dialogue) =
+        let (locked_speaker, speaker_color, speaker_profile, clean_dialogue) =
             split_known_speaker(&ocr_text, &cfg.characters);
 
         let _ = app.emit(
@@ -100,6 +100,7 @@ pub async fn run_translator_loop(
                 &combined_glossary,
                 &cfg.story_summary,
                 locked_speaker.as_deref(),
+                speaker_profile.as_ref(),
                 &context,
                 &clean_dialogue,
             )
@@ -128,6 +129,7 @@ pub async fn run_translator_loop(
                 &combined_glossary,
                 &cfg.story_summary,
                 locked_speaker.as_deref(),
+                speaker_profile.as_ref(),
                 &context,
                 &clean_dialogue,
             )
@@ -235,7 +237,12 @@ fn match_character<'a>(
 fn split_known_speaker(
     text: &str,
     characters: &[crate::state::CharacterProfile],
-) -> (Option<String>, Option<String>, String) {
+) -> (
+    Option<String>,
+    Option<String>,
+    Option<crate::state::CharacterProfile>,
+    String,
+) {
     let trimmed = text.trim();
 
     // 1. Multi-line OCR (e.g. Ren'Py: line 0 is speaker name, lines 1.. are dialogue)
@@ -253,11 +260,16 @@ fn split_known_speaker(
                 matched.thai_name.trim().to_string()
             };
             let rest = lines[1..].join(" ");
-            return (Some(thai_name), Some(matched.color.clone()), rest);
+            return (
+                Some(thai_name),
+                Some(matched.color.clone()),
+                Some(matched.clone()),
+                rest,
+            );
         }
         if looks_like_speaker_line(first) {
             let rest = lines[1..].join(" ");
-            return (Some(first.to_string()), None, rest);
+            return (Some(first.to_string()), None, None, rest);
         }
     }
 
@@ -275,10 +287,15 @@ fn split_known_speaker(
                     } else {
                         matched.thai_name.trim().to_string()
                     };
-                    return (Some(thai_name), Some(matched.color.clone()), rest.to_string());
+                    return (
+                        Some(thai_name),
+                        Some(matched.color.clone()),
+                        Some(matched.clone()),
+                        rest.to_string(),
+                    );
                 }
                 if looks_like_speaker_line(raw_speaker) {
-                    return (Some(raw_speaker.to_string()), None, rest.to_string());
+                    return (Some(raw_speaker.to_string()), None, None, rest.to_string());
                 }
             }
         }
@@ -302,13 +319,18 @@ fn split_known_speaker(
                     } else {
                         c.thai_name.trim().to_string()
                     };
-                    return (Some(thai_name), Some(c.color.clone()), rest.to_string());
+                    return (
+                        Some(thai_name),
+                        Some(c.color.clone()),
+                        Some(c.clone()),
+                        rest.to_string(),
+                    );
                 }
             }
         }
     }
 
-    (None, None, flat)
+    (None, None, None, flat)
 }
 
 fn clean_translation_output(raw: &str) -> String {
@@ -410,6 +432,7 @@ fn build_prompts(
     glossary: &str,
     story_summary: &str,
     speaker_hint: Option<&str>,
+    speaker_profile: Option<&crate::state::CharacterProfile>,
     context: &VecDeque<(String, String)>,
     text: &str,
     strict_thai_retry: bool,
@@ -474,31 +497,46 @@ fn build_prompts(
         "Male (ผู้ชาย — ใช้ ผม/นาย/น้อง/หลาน ให้เหมาะกับผู้ชาย)"
     };
 
-    let speaker_line = match speaker_hint {
-        Some(name) => format!("Current Speaker: {name}\n"),
-        None => String::new(),
+    let speaker_instruction = if let Some(prof) = speaker_profile {
+        let sp_name = speaker_hint.unwrap_or(&prof.source_name);
+        if prof.gender == "male" {
+            let self_p = if prof.self_pronoun.trim().is_empty() { "ผม/ฉัน" } else { prof.self_pronoun.trim() };
+            let call_p = if prof.call_mc.trim().is_empty() { "เธอ/คุณ" } else { prof.call_mc.trim() };
+            format!(
+                "ผู้พูดตอนนี้: {sp_name} (ผู้ชาย — ใช้คำแทนตัวเองว่า \"{self_p}\" ห้ามใช้ หนู/ค่ะ; เรียกอีกฝ่ายว่า \"{call_p}\")\n"
+            )
+        } else {
+            let self_p = if prof.self_pronoun.trim().is_empty() { "ฉัน/หนู" } else { prof.self_pronoun.trim() };
+            let call_p = if prof.call_mc.trim().is_empty() { "เธอ/นาย" } else { prof.call_mc.trim() };
+            format!(
+                "ผู้พูดตอนนี้: {sp_name} (ผู้หญิง — ใช้คำแทนตัวเองว่า \"{self_p}\" ห้ามใช้ ผม/ครับ/นาย แทนตัวเองเด็ดขาด!; เรียกอีกฝ่ายว่า \"{call_p}\")\n"
+            )
+        }
+    } else if let Some(name) = speaker_hint {
+        format!("ผู้พูดตอนนี้: {name}\n")
+    } else {
+        String::new()
     };
 
     let system_prompt = format!(
         "{category_rules}\n\
          Protagonist (MC) Gender: {mc_gender_label}\n\
-         {speaker_line}\
          Game Setting/Tone: {game_tone}\n\
          Story Memory (what happened so far):\n{summary_block}\n\
          Characters & Pronouns:\n{glossary_block}\n\n\
          STRICT OUTPUT RULES:\n\
          - Output ONLY natural Thai script (ภาษาไทย). NEVER output English explanations, romanization/pronunciation, Chinese characters (汉字/中文), or notes.\n\
-         - NEVER randomly use 'มึง/กู' or switch pronouns inconsistently! Strictly use the speaker's gender, MC's gender, Self-pronoun, and Calls MC from the character table.\n\
+         - CRITICAL THAI PRONOUNS: Match first-person pronouns (I/me/my) and ending particles to the speaker's gender! A female speaker MUST NEVER use ผม, ครับ, or นาย for herself.\n\
          - NEVER translate proper names of people or places by their dictionary meaning! Always transliterate them phonetically into Thai (e.g. Grace -> เกรซ, Summer -> ซัมเมอร์, Emma -> เอ็มม่า) or use the Glossary name.\n\
          - Output ONLY the Thai translation of the current line.{retry_warning}"
     );
 
     let user_prompt = if context.is_empty() {
-        format!("Translate into natural Thai:\n{text}")
+        format!("{speaker_instruction}Translate into natural Thai:\n{text}")
     } else {
         format!(
             "Recent dialogue for context only (do NOT re-translate):\n{context_block}\n\n\
-             Translate ONLY this line into natural Thai:\n{text}"
+             {speaker_instruction}Translate ONLY this line into natural Thai:\n{text}"
         )
     };
 
@@ -644,6 +682,7 @@ async fn translate_ollama(
     glossary: &str,
     story_summary: &str,
     speaker_hint: Option<&str>,
+    speaker_profile: Option<&crate::state::CharacterProfile>,
     context: &VecDeque<(String, String)>,
     text: &str,
 ) -> Result<String, String> {
@@ -675,6 +714,7 @@ async fn translate_ollama(
                 glossary,
                 story_summary,
                 speaker_hint,
+                speaker_profile,
                 context,
                 text,
                 strict_retry,
@@ -743,6 +783,7 @@ async fn translate_gemini(
     glossary: &str,
     story_summary: &str,
     speaker_hint: Option<&str>,
+    speaker_profile: Option<&crate::state::CharacterProfile>,
     context: &VecDeque<(String, String)>,
     text: &str,
 ) -> Result<String, String> {
@@ -758,6 +799,7 @@ async fn translate_gemini(
         glossary,
         story_summary,
         speaker_hint,
+        speaker_profile,
         context,
         text,
         false,
