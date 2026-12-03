@@ -540,7 +540,7 @@ pub async fn summarize_story_for_active_profile(
                 { "role": "system", "content": sys },
                 { "role": "user", "content": usr }
             ],
-            "options": { "num_ctx": 1024, "temperature": 0.2, "num_predict": 220 }
+            "options": { "num_ctx": 2048, "temperature": 0.2, "num_predict": 220 }
         });
         let resp = client.post(&cfg.local_url).json(&body).send().await.map_err(|e| e.to_string())?;
         let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
@@ -634,11 +634,11 @@ async fn translate_ollama(
             "keep_alive": "10m",
             "messages": messages,
             "options": {
-                "num_ctx": 1024,
+                "num_ctx": 4096,
                 "temperature": if strict_retry { 0.1 } else { 0.2 },
                 "top_p": 0.9,
                 "repeat_penalty": 1.15,
-                "num_predict": 160
+                "num_predict": 180
             }
         });
 
