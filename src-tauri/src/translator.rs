@@ -180,6 +180,15 @@ pub async fn run_translator_loop(
             Ok(_) => {}
             Err(err) => {
                 eprintln!("Translation error: {err}");
+                let _ = app.emit(
+                    "subtitle-updated",
+                    SubtitlePayload {
+                        ocr: ocr_text,
+                        speaker: None,
+                        speaker_color: None,
+                        translated: format!("[แปลไม่ได้: {err}]"),
+                    },
+                );
             }
         }
     }
